@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.repository == 'KenKaiii/Roamies'   # JARVIS fork: upstream's own pipelines stay off
     # Linux for the shared code and the Linux beta (voice helper, overlay), macOS for the Swift helpers, Windows for
     # its Rust helpers (voice and hands).
     strategy:

@@ -1946,8 +1946,17 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
 
 /// Checks the signed update feed (latest.json on the newest GitHub release). With `install`, downloads,
 /// verifies the signature, swaps the app in place and restarts. Progress goes to the sidecar as update_status.
+/// JARVIS build: update checks are off. Upstream Roamies releases must never replace this build, and there is no
+/// signing key or feed of its own yet. New versions come from github.com/bensalma4/jarvis/releases.
+const UPDATES_ENABLED: bool = false;
+
 fn update(app: &AppHandle, install: bool) {
     use tauri_plugin_updater::UpdaterExt;
+    if !UPDATES_ENABLED {
+        let _ = install;
+        to_sidecar(app, &json!({ "type": "update_status", "state": "none" }));
+        return;
+    }
     let app = app.clone();
     // Linux: only an AppImage can swap itself in place. A copy from a .deb or .rpm is told about the new version
     // (page: true) and "install" opens the releases page instead.
@@ -2154,7 +2163,7 @@ fn main() {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // JARVIS build: the updater plugin isn't registered (UPDATES_ENABLED is false; no feed or signing key).
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))
         .manage(Voice(Mutex::new(None), AtomicUsize::new(0)))

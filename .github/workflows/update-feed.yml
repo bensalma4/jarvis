@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   feed:
+    if: github.repository == 'KenKaiii/Roamies'   # JARVIS fork: upstream's own pipelines stay off
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

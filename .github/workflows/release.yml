@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.repository == 'KenKaiii/Roamies'   # JARVIS fork: upstream's own pipelines stay off
     strategy:
       fail-fast: false
       matrix:
@@ -261,6 +262,7 @@ jobs:
           gh release upload "$TAG" "${files[@]}" --clobber
 
   manifest:
+    if: github.repository == 'KenKaiii/Roamies'   # JARVIS fork: upstream's own pipelines stay off
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
