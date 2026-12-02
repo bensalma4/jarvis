@@ -155,7 +155,8 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     start() { stopped = false; loop(0); },
     stop() { stopped = true; clearTimer(timer); },
     linked: () => !!link,
-    /** Ben is busy in a do-not-disturb app (the core's list, NinjaTrader by default): hold news, never take the mouse. */
+    /** An app from Ben's own do-not-disturb list (empty unless he fills it) is in front. Information only: interrupting
+     *  him or taking the mouse is asked, not guessed. */
     quiet: () => !!link && quiet,
     status: () => ({ linked: !!link, quiet: !!link && quiet, version: link?.version ?? '', core: !!readCore(core, read, exists), starting: !link && now() - lastStart < START_EVERY_MS }),
     startCore, command,

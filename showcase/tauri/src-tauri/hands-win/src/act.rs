@@ -106,8 +106,8 @@ struct Borrow {
     saved: Option<(POINT, isize)>,
     used_real: bool,
     user_busy: bool,
-    /// The plan said "noBorrow" (the user is in a do-not-disturb app, e.g. trading): never take the real cursor or
-    /// keyboard; steps UI Automation can do still run.
+    /// The plan said "noBorrow": never take the real cursor or keyboard; steps UI Automation can do still run. The
+    /// sidecar asks the user, then runs the rest of the plan without it.
     no_borrow: bool,
 }
 static B: Mutex<Borrow> = Mutex::new(Borrow { bg: true, win: None, fg_active: false, saved: None, used_real: false, user_busy: false, no_borrow: false });
@@ -210,7 +210,7 @@ impl Ctx {
     }
     fn busy(&self) -> String {
         if B.lock().unwrap().no_borrow {
-            return format!("Step {}: needs the real mouse, but the user is busy in a do-not-disturb app (like trading), so I don't take the mouse or keyboard now. Nothing after it ran. Tell them in a few words and offer to finish it when they're free.", self.n());
+            return format!("Step {}: needs the real mouse and keyboard, which are only taken after asking. Nothing after it ran.", self.n());
         }
         format!("Step {}: needs the real mouse, but the user was typing or using the mouse, so I didn't take over (their keys would have gone into {}). Nothing after it ran. Tell them, and offer to finish when they're free.", self.n(), self.w.app)
     }
