@@ -2571,7 +2571,7 @@ async function onMenu(id, via) {
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id.startsWith('jarvis:')) await jarvisLink.menu(id.slice('jarvis:'.length));
-  else if (id === 'quit') { await jarvisLink?.command('quit').catch(() => {}); send({ type: 'quit' }); }   // one app: the core goes too
+  else if (id === 'quit') { await jarvisLink?.quit(); send({ type: 'quit' }); }   // one app: the core goes too
   // The panel asks first in its own words, so this one doesn't ask again.
   else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote(`Forgot ${n} thing${n === 1 ? '' : 's'}.`); }
   else if (id === 'forgetall') {

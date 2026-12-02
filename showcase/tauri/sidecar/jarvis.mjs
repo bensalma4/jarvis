@@ -83,7 +83,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
   /** Start the core (hidden, detached: it lives on its own). force: Ben asked, so don't wait out the pause. */
   function startCore(force = false) {
     const c = readCore(core, read, exists);
-    if (!c || (!force && now() - lastStart < START_EVERY_MS)) return false;
+    if (!c || (!force && (stopped || now() - lastStart < START_EVERY_MS))) return false;
     lastStart = now();
     try {
       // --startup: the core comes up hidden (its window and tray step aside for this app) and stays quiet if already running
@@ -137,6 +137,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
   function loop(wait = 0) {
     if (stopped) return;
     timer = setTimer(async () => {
+      if (stopped) return;                                               // quitting: a tick already queued does nothing
       let next = IDLE_MS;
       try { next = await poll(); } catch (e) {
         log('jarvis_poll_error', { error: String(e?.message ?? e).slice(0, 160) });
@@ -153,6 +154,8 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     linked: () => !!link,
     status: () => ({ linked: !!link, version: link?.version ?? '', core: !!readCore(core, read, exists), starting: !link && now() - lastStart < START_EVERY_MS }),
     startCore, command,
+    /** Quit JARVIS (one app): stop watching first, so the core isn't started again on the way out, then quit it. */
+    async quit() { stopped = true; clearTimer(timer); return command('quit').catch(() => false); },
     /** A panel or menu item: 'start', or one of WINDOWS to open. */
     async menu(id) {
       if (id === 'start') { startCore(true); onChange(!!link); return true; }

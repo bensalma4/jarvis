@@ -101,6 +101,22 @@ fn is_overlay(label: &str) -> bool {
     label.starts_with("overlay-")
 }
 
+/// Quit JARVIS: the sidecar first tells the JARVIS core to quit too (one app), then sends {"type":"quit"} back.
+/// No sidecar, or no answer within 5 s: exit anyway.
+fn quit_all(app: &AppHandle) {
+    let alive = app.state::<Sidecar>().0.lock().unwrap().is_some();
+    if !alive {
+        app.exit(0);
+        return;
+    }
+    to_sidecar(app, &json!({ "type": "menu", "id": "quit" }));
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(5));
+        app.exit(0);
+    });
+}
+
 fn to_sidecar(app: &AppHandle, msg: &Value) {
     if let Some(stdin) = app.state::<Sidecar>().0.lock().unwrap().as_mut() {
         let _ = writeln!(stdin, "{msg}");
@@ -1839,8 +1855,8 @@ fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
         json!({ "sep": true }),
-        json!({ "id": "restart", "label": "Restart Roamies" }),
-        json!({ "id": "quit", "label": "Quit Roamies" }),
+        json!({ "id": "restart", "label": "Restart JARVIS" }),
+        json!({ "id": "quit", "label": "Quit JARVIS" }),
     ]);
 }
 
@@ -2172,7 +2188,7 @@ fn main() {
         .manage(PermGuide(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, esc_watch, relaunch, focus_guide, guide_aside, drag_window])
         .on_menu_event(|app, e| match e.id.as_ref() {
-            "quit" => app.exit(0),
+            "quit" => quit_all(app),
             "restart" => spawn_sidecar(app),
             id => to_sidecar(app, &json!({ "type": "menu", "id": id })),
         })

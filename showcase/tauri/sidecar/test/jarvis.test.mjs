@@ -96,4 +96,15 @@ assert.equal(await link3.command('quit'), true);
 assert.deepEqual(posts, [['http://127.0.0.1:47821/mcp/open', { window: 'timeline' }, 'Bearer tok3'], ['http://127.0.0.1:47821/mcp/quit', {}, 'Bearer tok3']]);
 assert.deepEqual(changes, [true]);
 fs.rmSync(file); await link3.poll(); assert.deepEqual(changes, [true, false]);    // core gone: unlinked
+// Quit: the core is told to quit and the link stops watching, so it can't start the core again on the way out
+write({ url: 'http://127.0.0.1:47821/mcp', token: 'tok4', version: '0.14.1' });
+const posts4 = [], spawned4 = [], timers = [];
+const link4 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, file, core: coreFile,
+  fetchImpl: async (url, opts) => { if (opts?.method === 'POST') { posts4.push(url); return { ok: true }; } return { ok: true, json: async () => ({ notes: [], last: 0 }) }; },
+  spawnImpl: () => { spawned4.push(1); return fake(); }, now: () => t, setTimer: (f) => { timers.push(f); return timers.length; }, clearTimer: () => {} });
+link4.start(); await timers.shift()(); assert.equal(link4.linked(), true);
+assert.equal(await link4.quit(), true); assert.deepEqual(posts4, ['http://127.0.0.1:47821/mcp/quit']);
+fs.rmSync(file); t += J.START_EVERY_MS + 1;
+while (timers.length) await timers.shift()();                                     // a tick already queued does nothing
+assert.equal(spawned4.length, 0);
 console.log('jarvis link ok');
