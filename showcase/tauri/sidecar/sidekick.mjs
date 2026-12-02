@@ -649,6 +649,7 @@ let turnVoice = null;
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
+  userBusy: () => !!jarvisLink?.quiet(),                           // trading (a JARVIS do-not-disturb app): never take the mouse
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ui, ask, openUrl, userName,
   speak: (line) => { if (!turnVoice) return false; turnVoice.say(line); return true; },
   onHandoff: (task) => { activity.handoff(task); panel(); },
@@ -1487,7 +1488,7 @@ function endLive(why) {
 // typed out and said (reply_said, or 90 s), no field open, and none of that changing for 1.5 s.
 let voiceBusy = false, saidPending = false, saidCap = null;
 const desk = newsDesk({
-  gates: () => ({ busy, queued, barOpen: !!barAsk, voice: voiceBusy, saidPending, autoListen: !!autoTurn, asking: pending.size > 0, onboarding, intro: !!intro, loggingIn: !!loggingIn }),
+  gates: () => ({ userBusy: !!jarvisLink?.quiet(), busy, queued, barOpen: !!barAsk, voice: voiceBusy, saidPending, autoListen: !!autoTurn, asking: pending.size > 0, onboarding, intro: !!intro, loggingIn: !!loggingIn }),
   news: () => agents.news(), markTold: (ids) => agents.markTold(ids), userName,
   enqueue: (text, ids) => enqueue(text, { news: ids }), say: (text, mood) => say(text, mood),
   signedIn: () => signedIn.size > 0 && [...signedIn.values()].some(Boolean),
@@ -2319,7 +2320,7 @@ function menu() {
     { id: 'stop', label: 'Stop', enabled: busy },
     { id: 'diagnostics', label: 'Save Diagnostics…', enabled: !diagnosing },
     ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Get Roamies ${update.available}…` : update.installing ? `Installing ${update.available}…` : `Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
-    ...(jarvisLink?.linked() ? [{ sep: true }, { id: 'jarvis:timeline', label: 'Timeline…' }, { id: 'jarvis:health', label: 'PC Health…' }, { id: 'jarvis:memory', label: 'What JARVIS Learned…' }] : []),
+    ...(jarvisLink?.linked() ? [{ sep: true }, { id: 'jarvis:timeline', label: 'Timeline…' }, { id: 'jarvis:health', label: 'PC Health…' }, { id: 'jarvis:memory', label: 'What JARVIS Learned…' }, { id: 'jarvis:comments', label: 'JARVIS Comments…' }] : []),
     { sep: true },
     { id: 'quit', label: 'Quit JARVIS' },
   ];

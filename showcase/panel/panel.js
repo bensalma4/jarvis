@@ -1142,7 +1142,8 @@
   // It starts with this app and its windows open from here.
   const JARVIS_WINDOWS = [
     ['Timeline', 'timeline', 'What you worked on, day by day'], ['PC Health', 'health', 'Load now, and what slows the PC'],
-    ['What JARVIS learned', 'memory', 'Projects, habits and preferences: see, edit, remove'], ['Routines', 'routines', 'Things it opens for you, on a schedule'],
+    ['What JARVIS learned', 'memory', 'Projects, habits and preferences: see, edit, remove'],
+    ['Comments', 'comments', 'What it said on its own, and what you thought of it'], ['Routines', 'routines', 'Things it opens for you, on a schedule'],
     ['Saved tasks', 'tasks', 'Work you parked to come back to'], ['Core settings', 'settings', 'Privacy, do not disturb, data, updates'],
   ];
   function jarvisPage() {

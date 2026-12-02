@@ -106,8 +106,11 @@ struct Borrow {
     saved: Option<(POINT, isize)>,
     used_real: bool,
     user_busy: bool,
+    /// The plan said "noBorrow" (the user is in a do-not-disturb app, e.g. trading): never take the real cursor or
+    /// keyboard; steps UI Automation can do still run.
+    no_borrow: bool,
 }
-static B: Mutex<Borrow> = Mutex::new(Borrow { bg: true, win: None, fg_active: false, saved: None, used_real: false, user_busy: false });
+static B: Mutex<Borrow> = Mutex::new(Borrow { bg: true, win: None, fg_active: false, saved: None, used_real: false, user_busy: false, no_borrow: false });
 
 fn idle_ms() -> u32 {
     let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
@@ -125,6 +128,10 @@ fn take_real() -> bool {
         if !b.bg || b.fg_active {
             return true;
         }
+    }
+    if B.lock().unwrap().no_borrow {
+        B.lock().unwrap().user_busy = true;
+        return false;
     }
     B.lock().unwrap().used_real = true;
     progress(json!({ "ev": "borrow" }));
@@ -202,6 +209,9 @@ impl Ctx {
         self.i + 1
     }
     fn busy(&self) -> String {
+        if B.lock().unwrap().no_borrow {
+            return format!("Step {}: needs the real mouse, but the user is busy in a do-not-disturb app (like trading), so I don't take the mouse or keyboard now. Nothing after it ran. Tell them in a few words and offer to finish it when they're free.", self.n());
+        }
         format!("Step {}: needs the real mouse, but the user was typing or using the mouse, so I didn't take over (their keys would have gone into {}). Nothing after it ran. Tell them, and offer to finish when they're free.", self.n(), self.w.app)
     }
     fn stop(&self, msg: String) -> ! {
@@ -998,10 +1008,12 @@ pub fn act(arg: &str) -> ! {
     if elevated_above_me(w.pid) {
         crate::fail(&format!("{} is running as administrator, so Windows doesn't let Roamies type or click in it. Show the user where to click instead.", w.app));
     }
-    let bg = std::env::var("ROAMIES_BG").as_deref() != Ok("0");
+    let no_borrow = plan.get("noBorrow").and_then(Value::as_bool).unwrap_or(false);
+    let bg = no_borrow || std::env::var("ROAMIES_BG").as_deref() != Ok("0");
     {
         let mut b = B.lock().unwrap();
         b.bg = bg;
+        b.no_borrow = no_borrow;
         b.win = Some(w.clone());
     }
     // Not in background mode: bring the app forward first so keystrokes land there, not in Roamies.

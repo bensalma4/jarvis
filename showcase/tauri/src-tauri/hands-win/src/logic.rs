@@ -140,6 +140,12 @@ pub fn hands_off(exe: &str) -> Option<&'static str> {
         "keepass" => "KeePass",
         "keepassxc" => "KeePassXC",
         "devenv" => "Visual Studio",
+        // Trading platforms: one stray click can place or cancel an order.
+        "ninjatrader" => "NinjaTrader",
+        "tradingview" => "TradingView",
+        "tws" | "ibgateway" => "Interactive Brokers",
+        "terminal64" => "MetaTrader",
+        "thinkorswim" => "thinkorswim",
         _ => return None,
     })
 }
@@ -827,6 +833,14 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hands_off_trading_platforms() {
+        for exe in ["NinjaTrader", "ninjatrader", "TradingView", "tws", "ibgateway", "terminal64", "thinkorswim"] {
+            assert!(super::hands_off(exe).is_some(), "{exe} should be hands-off");
+        }
+        assert!(super::hands_off("notepad").is_none());
+    }
+
     #[test]
     fn self_test_passes() {
         let bad: Vec<_> = super::self_test().into_iter().filter(|c| !c.1).map(|c| c.0).collect();

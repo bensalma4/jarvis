@@ -24,7 +24,8 @@ assert.deepEqual(J.readLink(file), { url: 'http://127.0.0.1:47821/mcp', notes: '
 // messages
 const msg = J.noteMessage([{ section: 'PC HEALTH', title: 'Memory at 93%', text: 'Chrome uses 6 GB.', hint: 'App: chrome.exe' }], 'Ben');
 assert.match(msg, /^\(System, not Ben: JARVIS/); assert.match(msg, /- \[PC HEALTH\] Memory at 93%: Chrome uses 6 GB\. \(App: chrome\.exe\)/);
-assert.match(J.promptLine('Ben'), /private/);
+assert.match(J.promptLine('Ben'), /private/); assert.match(J.promptLine('Ben'), /rate_comment/);
+assert.match(J.noteMessage([{ section: 'SUGGESTION', title: 'Tidy Downloads', text: '40 old installers.', comment: 12 }], 'Ben'), /- \(comment 12\) \[SUGGESTION\] Tidy Downloads/);
 
 // the link: connects once, trusted; notes delivered, old ones skipped on first contact, retried while busy
 const added = [], removed = []; let has = false;
@@ -90,7 +91,7 @@ const fetch2 = async (url, opts) => {
 };
 const link3 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, fetchImpl: fetch2, file, core: coreFile,
   spawnImpl: () => fake(), onChange: (l) => changes.push(l), now: () => t });
-await link3.poll(); assert.deepEqual(link3.status(), { linked: true, version: '0.14.0', core: true, starting: false });
+await link3.poll(); assert.deepEqual(link3.status(), { linked: true, quiet: false, version: '0.14.0', core: true, starting: false });
 assert.equal(await link3.menu('timeline'), true); assert.equal(await link3.menu('rm -rf'), false);
 assert.equal(await link3.command('quit'), true);
 assert.deepEqual(posts, [['http://127.0.0.1:47821/mcp/open', { window: 'timeline' }, 'Bearer tok3'], ['http://127.0.0.1:47821/mcp/quit', {}, 'Bearer tok3']]);
@@ -107,4 +108,15 @@ assert.equal(await link4.quit(), true); assert.deepEqual(posts4, ['http://127.0.
 fs.rmSync(file); t += J.START_EVERY_MS + 1;
 while (timers.length) await timers.shift()();                                     // a tick already queued does nothing
 assert.equal(spawned4.length, 0);
+// busy: the core says Ben is in a do-not-disturb app → quiet() while linked, never when unlinked
+write({ url: 'http://127.0.0.1:47821/mcp', token: 'tok5', version: '0.15.0' });
+let busyNow = true; const timers5 = [];
+const link5 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, file, core: coreFile,
+  fetchImpl: async () => ({ ok: true, json: async () => ({ notes: [], last: 0, quiet: busyNow }) }),
+  spawnImpl: () => fake(), now: () => t, setTimer: (f) => { timers5.push(f); return timers5.length; }, clearTimer: () => {} });
+assert.equal(link5.quiet(), false);
+link5.start(); await timers5.shift()(); assert.equal(link5.quiet(), true); assert.equal(link5.status().quiet, true);
+busyNow = false; await timers5.shift()(); assert.equal(link5.quiet(), false);
+busyNow = true; await timers5.shift()(); fs.rmSync(file); await timers5.shift()(); assert.equal(link5.quiet(), false, 'unlinked: not busy');
+link5.stop();
 console.log('jarvis link ok');

@@ -15,7 +15,7 @@ export const POLL_MS = 4000;          // linked: how often to ask for notes (loc
 export const IDLE_MS = 15000;         // JARVIS not running: how often to look again
 export const FRESH_MS = 120000;       // on (re)connect, only notes this recent are said; older ones are skipped
 export const START_EVERY_MS = 60000;  // starting the core: at most this often (it takes a few seconds to come up)
-export const WINDOWS = ['main', 'timeline', 'health', 'memory', 'routines', 'tasks', 'habits', 'settings', 'chat'];
+export const WINDOWS = ['main', 'timeline', 'health', 'memory', 'comments', 'routines', 'tasks', 'habits', 'settings', 'chat'];
 
 export function linkPath(env = process.env, platform = process.platform) {
   if (platform !== 'win32') return null;
@@ -54,7 +54,7 @@ export const linkKey = (link) => (link ? createHash('sha256').update(`${link.url
 
 /** One spoken nudge for a batch of notes: what the agent is told (the character then says it in its own words). */
 export function noteMessage(notes, userName) {
-  const lines = notes.map((n) => `- [${n.section}] ${n.title ? `${n.title}: ` : ''}${n.text}${n.hint ? ` (${n.hint})` : ''}`).join('\n');
+  const lines = notes.map((n) => `- ${n.comment ? `(comment ${n.comment}) ` : ''}[${n.section}] ${n.title ? `${n.title}: ` : ''}${n.text}${n.hint ? ` (${n.hint})` : ''}`).join('\n');
   return `(System, not ${userName}: JARVIS, your own side that quietly watches ${userName}'s day and computer, noticed this. `
     + `Tell ${userName} in one or two short spoken sentences, in character, then stop. If they ask for more or agree to something offered, `
     + `use the ${NAME} connection's tools (use_connection; they ask ${userName} in JARVIS before changing anything).)\n${lines}`;
@@ -66,7 +66,8 @@ export function promptLine(userName) {
     + `what they're doing now and whether that window is private (get_now), the PC's load and what slows it (get_pc_health), a learned memory about them `
     + `(recall, remember, forget) and can copy, move or sort files with an exact preview and Undo (find_places, list_folder, plan_files). Use it through `
     + `use_connection whenever a question is about their day, their habits, their computer or their files. Never look at, read or describe a window `
-    + `get_now reports as private. What it noticed on its own reaches you as (System…) notes.\n`;
+    + `get_now reports as private. What it noticed on its own reaches you as (System…) notes. When ${userName} reacts to one of those `
+    + `("that helped", "not useful", "not now", or the like), record it with rate_comment (no yes needed): that is how JARVIS learns when to speak.\n`;
 }
 
 /**
@@ -77,6 +78,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
   file = linkPath(), core = corePath(), read = readFileSync, exists = existsSync, spawnImpl = spawn, onChange = () => {},
   now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let link = null, last = null, pending = [], timer = null, stopped = false, connecting = null, lastStart = 0, wasLinked = false;
+  let quiet = false;
 
   function changed() { const l = !!link; if (l !== wasLinked) { wasLinked = l; onChange(l); } }
 
@@ -117,7 +119,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     const l = readLink(file, read);
     if (!l) {
       if (link) log('jarvis_unlink', {});
-      link = null; last = null; changed();
+      link = null; last = null; quiet = false; changed();
       if (getConfig().jarvisAutoStart !== false) startCore();
       return IDLE_MS;
     }
@@ -126,6 +128,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     const r = await fetchImpl(`${l.notes}?after=${last ?? 0}`, { headers: { Authorization: `Bearer ${l.token}` }, signal: AbortSignal.timeout(3000) });
     if (!r.ok) throw new Error(`notes ${r.status}`);
     const body = await r.json();
+    quiet = body.quiet === true;                                         // Ben is in a do-not-disturb app (e.g. trading)
     changed();
     const fresh = (body.notes ?? []).filter((n) => last != null || now() - Number(n.ts) * 1000 < FRESH_MS);
     last = Number(body.last ?? last ?? 0);
@@ -141,7 +144,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
       let next = IDLE_MS;
       try { next = await poll(); } catch (e) {
         log('jarvis_poll_error', { error: String(e?.message ?? e).slice(0, 160) });
-        if (link) { link = null; last = null; changed(); }              // a stale link file (the core crashed): start it again
+        if (link) { link = null; last = null; quiet = false; changed(); }              // a stale link file (the core crashed): start it again
         if (getConfig().jarvisAutoStart !== false) startCore();
       }
       loop(next);
@@ -152,7 +155,9 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     start() { stopped = false; loop(0); },
     stop() { stopped = true; clearTimer(timer); },
     linked: () => !!link,
-    status: () => ({ linked: !!link, version: link?.version ?? '', core: !!readCore(core, read, exists), starting: !link && now() - lastStart < START_EVERY_MS }),
+    /** Ben is busy in a do-not-disturb app (the core's list, NinjaTrader by default): hold news, never take the mouse. */
+    quiet: () => !!link && quiet,
+    status: () => ({ linked: !!link, quiet: !!link && quiet, version: link?.version ?? '', core: !!readCore(core, read, exists), starting: !link && now() - lastStart < START_EVERY_MS }),
     startCore, command,
     /** Quit JARVIS (one app): stop watching first, so the core isn't started again on the way out, then quit it. */
     async quit() { stopped = true; clearTimer(timer); return command('quit').catch(() => false); },

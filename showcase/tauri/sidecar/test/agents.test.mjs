@@ -155,7 +155,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 {
   const idle = { busy: false, queued: 0, barOpen: false, voice: false, saidPending: false, autoListen: false, asking: false, onboarding: false, intro: false, loggingIn: null, quietMs: 1500 };
   assert.ok(canNudge(idle));
-  for (const [k, v] of [['busy', true], ['queued', 1], ['barOpen', true], ['voice', true], ['saidPending', true], ['autoListen', true], ['asking', true], ['onboarding', true], ['intro', { n: 0 }], ['loggingIn', 'openai'], ['quietMs', 1499], ['quietMs', NaN]])
+  for (const [k, v] of [['busy', true], ['queued', 1], ['barOpen', true], ['voice', true], ['saidPending', true], ['autoListen', true], ['asking', true], ['onboarding', true], ['intro', { n: 0 }], ['loggingIn', 'openai'], ['quietMs', 1499], ['quietMs', NaN], ['userBusy', true]])
     assert.ok(!canNudge({ ...idle, [k]: v }), `not with ${k}=${v}`);
   assert.ok(!canNudge(), 'nothing known: no');
 }
