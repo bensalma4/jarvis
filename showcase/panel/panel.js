@@ -1137,7 +1137,27 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  // ---------------------------------------------------------------- JARVIS (Ben's build)
+  // JARVIS core: Ben's own assistant program on this PC (his day, his computer, a learned memory, files with Undo).
+  // It starts with this app and its windows open from here.
+  const JARVIS_WINDOWS = [
+    ['Timeline', 'timeline', 'What you worked on, day by day'], ['PC Health', 'health', 'Load now, and what slows the PC'],
+    ['What JARVIS learned', 'memory', 'Projects, habits and preferences: see, edit, remove'], ['Routines', 'routines', 'Things it opens for you, on a schedule'],
+    ['Saved tasks', 'tasks', 'Work you parked to come back to'], ['Core settings', 'settings', 'Privacy, do not disturb, data, updates'],
+  ];
+  function jarvisPage() {
+    const j = state.jarvis ?? {};
+    if (!j.linked) {
+      const text = !j.core ? 'JARVIS core isn\u2019t installed on this PC yet.' : j.starting ? 'Starting JARVIS core\u2026' : 'JARVIS core isn\u2019t running right now.';
+      return [group('JARVIS core', text, null, j.core ? el('div', { className: 'links' }, link('Start it', () => act('jarvis:start'), { k: 'jarvis-start' })) : null)];
+    }
+    return [group('JARVIS core', `Connected${j.version ? ` \u00b7 v${j.version}` : ''}. It watches your day and your PC, learns you, and tells me what it notices.`, null,
+      ...JARVIS_WINDOWS.map(([label, id, hint]) => el('div', { className: 'setting' },
+        el('span', {}, label, el('small', { textContent: hint })),
+        link('Open', () => act(`jarvis:${id}`), { k: `jarvis-${id}` }))))];
+  }
+
+  const PANES = { jarvis: jarvisPage, home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
@@ -1319,6 +1339,7 @@
     const CLAUDE_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
     const s = {
       version: '0.9.0', os: /Win/.test(navigator.platform) ? 'win' : 'mac',
+      jarvis: q.has('nocore') ? { linked: false, core: true, starting: false } : { linked: true, version: '0.14.0', core: true, starting: false },
       status: { state: 'ready', text: 'Ready' }, busy: false, canNew: true,
       model: { provider: 'anthropic', id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', providerLabel: 'Anthropic' },
       providers: [

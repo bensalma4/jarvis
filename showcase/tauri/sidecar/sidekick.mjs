@@ -2319,8 +2319,9 @@ function menu() {
     { id: 'stop', label: 'Stop', enabled: busy },
     { id: 'diagnostics', label: 'Save Diagnostics…', enabled: !diagnosing },
     ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Get Roamies ${update.available}…` : update.installing ? `Installing ${update.available}…` : `Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
+    ...(jarvisLink?.linked() ? [{ sep: true }, { id: 'jarvis:timeline', label: 'Timeline…' }, { id: 'jarvis:health', label: 'PC Health…' }, { id: 'jarvis:memory', label: 'What JARVIS Learned…' }] : []),
     { sep: true },
-    { id: 'quit', label: 'Quit Roamies' },
+    { id: 'quit', label: 'Quit JARVIS' },
   ];
   send({ type: 'menu', items });
   panel();
@@ -2345,7 +2346,7 @@ function panelState() {
   const doing = activity.doing();
   const today = usage.today();
   return {
-    version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
+    version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, jarvis: jarvisLink?.status() ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
     // Wayland: shortcuts are commands bound in the desktop's settings (bind), and there's no Cursor size.
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
     status: busy ? { state: 'busy', text: doing ?? 'Thinking' } : loggingIn ? { state: 'busy', text: loginStatus || `Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: 'Ready' } : { state: 'off', text: 'Not signed in' },
@@ -2569,7 +2570,8 @@ async function onMenu(id, via) {
     say('Fresh start. What are we doing?', 'happy');
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
-  else if (id === 'quit') send({ type: 'quit' });
+  else if (id.startsWith('jarvis:')) await jarvisLink.menu(id.slice('jarvis:'.length));
+  else if (id === 'quit') { await jarvisLink?.command('quit').catch(() => {}); send({ type: 'quit' }); }   // one app: the core goes too
   // The panel asks first in its own words, so this one doesn't ask again.
   else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote(`Forgot ${n} thing${n === 1 ? '' : 's'}.`); }
   else if (id === 'forgetall') {
@@ -2756,7 +2758,7 @@ async function onMenu(id, via) {
   } else if (id === 'skipallow') {
     config.skipAllow = !config.skipAllow; saveConfig(); menu();
     say(config.skipAllow ? "I'll go ahead without asking Allow first. Turn it off any time on the General page." : "I'll ask before risky steps again.", config.skipAllow ? 'determined' : 'happy');
-  } else if (id === 'update') checkUpdates(true);
+  } else if (id === 'update') { checkUpdates(true); jarvisLink?.command('update').catch(() => {}); }   // JARVIS build: the core checks bensalma4/jarvis releases
   else if (id === 'install_update') installUpdate();
   else if (id === 'login') setLogin(!login.on);
   else if (id === 'logs') fs.mkdir(LOG_DIR, { recursive: true, mode: 0o700 }).then(() => openUrl(LOG_DIR)).catch(() => {});
@@ -3140,7 +3142,7 @@ scheduleReminders();
 // JARVIS core (jarvis.mjs): Ben's own assistant program on this PC, linked by itself when it's running. What it
 // notices on its own (high load, a reminder, a routine idea) is said by the character, like a due reminder.
 var jarvisLink = createJarvisLink({
-  mcp, getConfig: () => config, saveConfig, log: (kind, data) => logLine(kind, data),
+  mcp, getConfig: () => config, saveConfig, log: (kind, data) => logLine(kind, data), onChange: () => { menu(); },
   deliver: async (notes) => {
     if (busy || queued || loggingIn || onboarding) return false;
     if (signedIn.size && [...signedIn.values()].some(Boolean)) enqueue(jarvisNotes(notes, userName), { listenAfter: snoozeListenOn() });

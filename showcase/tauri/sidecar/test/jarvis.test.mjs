@@ -60,4 +60,40 @@ write({ url: 'http://127.0.0.1:47821/mcp', token: 'tok2' }); await link.poll(); 
 assert.deepEqual(removed, ['jarvis']); assert.equal(added.at(-1).secretHeaders.Authorization, 'Bearer tok2');
 // JARVIS stops (file removed): unlinked, slower checks
 fs.rmSync(file); assert.equal(await link.poll(), J.IDLE_MS); assert.equal(link.linked(), false);
+
+// starting the core: from core.json, only real python + .py files, at most once a minute unless asked
+const coreFile = path.join(TMP, 'core.json'); const py = path.join(TMP, 'pythonw.exe'); const script = path.join(TMP, 'jarvis.py');
+fs.writeFileSync(py, ''); fs.writeFileSync(script, '');
+assert.equal(J.corePath({ LOCALAPPDATA: 'C:\\L' }, 'win32'), path.join('C:\\L', 'JarvisPilot', 'core.json'));
+assert.equal(J.readCore(coreFile), null);
+fs.writeFileSync(coreFile, JSON.stringify({ python: path.join(TMP, 'evil.exe'), script }));
+assert.equal(J.readCore(coreFile), null);
+fs.writeFileSync(coreFile, JSON.stringify({ python: py, script, cwd: TMP }));
+assert.deepEqual(J.readCore(coreFile), { python: py, script, cwd: TMP });
+const spawned = []; let t = NOW; const changes = [];
+const fake = () => ({ on() {}, unref() {} });
+const link2 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, fetchImpl, file, core: coreFile,
+  spawnImpl: (cmd, args, opts) => { spawned.push([cmd, args, opts.windowsHide, opts.detached]); return fake(); }, onChange: (l) => changes.push(l), now: () => t });
+assert.equal(await link2.poll(), J.IDLE_MS);                                     // no link file: start the core
+assert.deepEqual(spawned, [[py, [script], true, true]]);
+assert.equal(link2.status().starting, true); assert.equal(link2.status().core, true);
+await link2.poll(); assert.equal(spawned.length, 1);                              // not again within a minute
+t += J.START_EVERY_MS + 1; await link2.poll(); assert.equal(spawned.length, 2);
+assert.equal(await link2.menu('start'), true); assert.equal(spawned.length, 3);   // asked: right away
+config.jarvisAutoStart = false; t += J.START_EVERY_MS + 1; await link2.poll(); assert.equal(spawned.length, 3); delete config.jarvisAutoStart;
+// linked: status, window commands, quit
+write({ url: 'http://127.0.0.1:47821/mcp', token: 'tok3', version: '0.14.0' });
+const posts = []; changes.length = 0;
+const fetch2 = async (url, opts) => {
+  if (opts?.method === 'POST') { posts.push([url, JSON.parse(opts.body), opts.headers.Authorization]); return { ok: true }; }
+  return { ok: true, json: async () => ({ notes: [], last: 0 }) };
+};
+const link3 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, fetchImpl: fetch2, file, core: coreFile,
+  spawnImpl: () => fake(), onChange: (l) => changes.push(l), now: () => t });
+await link3.poll(); assert.deepEqual(link3.status(), { linked: true, version: '0.14.0', core: true, starting: false });
+assert.equal(await link3.menu('timeline'), true); assert.equal(await link3.menu('rm -rf'), false);
+assert.equal(await link3.command('quit'), true);
+assert.deepEqual(posts, [['http://127.0.0.1:47821/mcp/open', { window: 'timeline' }, 'Bearer tok3'], ['http://127.0.0.1:47821/mcp/quit', {}, 'Bearer tok3']]);
+assert.deepEqual(changes, [true]);
+fs.rmSync(file); await link3.poll(); assert.deepEqual(changes, [true, false]);    // core gone: unlinked
 console.log('jarvis link ok');

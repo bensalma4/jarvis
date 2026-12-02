@@ -5,7 +5,8 @@
 // tools don't ask twice: JARVIS asks Ben itself before anything that changes something) and polls its notes, what
 // JARVIS noticed on its own (high load, a reminder, a routine idea), so the character can say them.
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -13,11 +14,29 @@ export const NAME = 'jarvis';
 export const POLL_MS = 4000;          // linked: how often to ask for notes (localhost, tiny)
 export const IDLE_MS = 15000;         // JARVIS not running: how often to look again
 export const FRESH_MS = 120000;       // on (re)connect, only notes this recent are said; older ones are skipped
+export const START_EVERY_MS = 60000;  // starting the core: at most this often (it takes a few seconds to come up)
+export const WINDOWS = ['main', 'timeline', 'health', 'memory', 'routines', 'tasks', 'habits', 'settings', 'chat'];
 
 export function linkPath(env = process.env, platform = process.platform) {
   if (platform !== 'win32') return null;
   const base = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
   return path.join(base, 'JarvisPilot', 'link.json');
+}
+
+export function corePath(env = process.env, platform = process.platform) {
+  const f = linkPath(env, platform);
+  return f ? path.join(path.dirname(f), 'core.json') : null;
+}
+
+/** How to start the core (written by it on every start): { python, script, cwd }, or null if it isn't installed. */
+export function readCore(file, read = readFileSync, exists = existsSync) {
+  if (!file) return null;
+  try {
+    const j = JSON.parse(String(read(file, 'utf8')));
+    if (!/python[w]?(\.exe)?$/i.test(path.basename(String(j.python))) || !/\.py$/i.test(String(j.script))) return null;
+    if (!exists(j.python) || !exists(j.script)) return null;
+    return { python: String(j.python), script: String(j.script), cwd: String(j.cwd || path.dirname(j.script)) };
+  } catch { return null; }
 }
 
 /** The link file's contents, or null when JARVIS isn't running (no file) or it's unreadable. */
@@ -55,8 +74,32 @@ export function promptLine(userName) {
  * to try again later, e.g. while busy). fetchImpl, file, now, setTimer: for tests.
  */
 export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = () => {}, fetchImpl = globalThis.fetch,
-  file = linkPath(), read = readFileSync, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  let link = null, last = null, pending = [], timer = null, stopped = false, connecting = null;
+  file = linkPath(), core = corePath(), read = readFileSync, exists = existsSync, spawnImpl = spawn, onChange = () => {},
+  now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  let link = null, last = null, pending = [], timer = null, stopped = false, connecting = null, lastStart = 0, wasLinked = false;
+
+  function changed() { const l = !!link; if (l !== wasLinked) { wasLinked = l; onChange(l); } }
+
+  /** Start the core (hidden, detached: it lives on its own). force: Ben asked, so don't wait out the pause. */
+  function startCore(force = false) {
+    const c = readCore(core, read, exists);
+    if (!c || (!force && now() - lastStart < START_EVERY_MS)) return false;
+    lastStart = now();
+    try {
+      const child = spawnImpl(c.python, [c.script], { cwd: c.cwd, detached: true, windowsHide: true, stdio: 'ignore' });
+      child.on?.('error', (e) => log('jarvis_start_error', { error: String(e?.message ?? e).slice(0, 160) }));
+      child.unref?.(); log('jarvis_start', {}); return true;
+    } catch (e) { log('jarvis_start_error', { error: String(e?.message ?? e).slice(0, 160) }); return false; }
+  }
+
+  /** Ask the running core for something: open one of its windows, or quit. */
+  async function command(name, data = {}) {
+    const l = link ?? readLink(file, read);
+    if (!l) return false;
+    const r = await fetchImpl(`${l.url}/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${l.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data), signal: AbortSignal.timeout(3000) });
+    return r.ok;
+  }
 
   async function ensureConnection(l) {
     const cfg = getConfig(), key = linkKey(l);
@@ -71,12 +114,18 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
 
   async function poll() {
     const l = readLink(file, read);
-    if (!l) { if (link) log('jarvis_unlink', {}); link = null; last = null; return IDLE_MS; }
+    if (!l) {
+      if (link) log('jarvis_unlink', {});
+      link = null; last = null; changed();
+      if (getConfig().jarvisAutoStart !== false) startCore();
+      return IDLE_MS;
+    }
     if (!link || linkKey(link) !== linkKey(l)) { link = l; last = null; }
     connecting ??= ensureConnection(l).catch((e) => log('jarvis_link_error', { error: String(e?.message ?? e).slice(0, 160) })).finally(() => { connecting = null; });
     const r = await fetchImpl(`${l.notes}?after=${last ?? 0}`, { headers: { Authorization: `Bearer ${l.token}` }, signal: AbortSignal.timeout(3000) });
     if (!r.ok) throw new Error(`notes ${r.status}`);
     const body = await r.json();
+    changed();
     const fresh = (body.notes ?? []).filter((n) => last != null || now() - Number(n.ts) * 1000 < FRESH_MS);
     last = Number(body.last ?? last ?? 0);
     pending.push(...fresh);
@@ -88,7 +137,11 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     if (stopped) return;
     timer = setTimer(async () => {
       let next = IDLE_MS;
-      try { next = await poll(); } catch (e) { log('jarvis_poll_error', { error: String(e?.message ?? e).slice(0, 160) }); }
+      try { next = await poll(); } catch (e) {
+        log('jarvis_poll_error', { error: String(e?.message ?? e).slice(0, 160) });
+        if (link) { link = null; last = null; changed(); }              // a stale link file (the core crashed): start it again
+        if (getConfig().jarvisAutoStart !== false) startCore();
+      }
       loop(next);
     }, wait);
   }
@@ -97,6 +150,14 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     start() { stopped = false; loop(0); },
     stop() { stopped = true; clearTimer(timer); },
     linked: () => !!link,
+    status: () => ({ linked: !!link, version: link?.version ?? '', core: !!readCore(core, read, exists), starting: !link && now() - lastStart < START_EVERY_MS }),
+    startCore, command,
+    /** A panel or menu item: 'start', or one of WINDOWS to open. */
+    async menu(id) {
+      if (id === 'start') { startCore(true); onChange(!!link); return true; }
+      if (!WINDOWS.includes(id)) return false;
+      return command('open', { window: id }).catch(() => false);
+    },
     poll,                      // for tests
     pending: () => pending.slice(),
   };
