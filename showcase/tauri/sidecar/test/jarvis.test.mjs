@@ -75,7 +75,7 @@ const fake = () => ({ on() {}, unref() {} });
 const link2 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, fetchImpl, file, core: coreFile,
   spawnImpl: (cmd, args, opts) => { spawned.push([cmd, args, opts.windowsHide, opts.detached]); return fake(); }, onChange: (l) => changes.push(l), now: () => t });
 assert.equal(await link2.poll(), J.IDLE_MS);                                     // no link file: start the core
-assert.deepEqual(spawned, [[py, [script], true, true]]);
+assert.deepEqual(spawned, [[py, [script, '--startup'], true, true]]);
 assert.equal(link2.status().starting, true); assert.equal(link2.status().core, true);
 await link2.poll(); assert.equal(spawned.length, 1);                              // not again within a minute
 t += J.START_EVERY_MS + 1; await link2.poll(); assert.equal(spawned.length, 2);

@@ -86,7 +86,8 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     if (!c || (!force && now() - lastStart < START_EVERY_MS)) return false;
     lastStart = now();
     try {
-      const child = spawnImpl(c.python, [c.script], { cwd: c.cwd, detached: true, windowsHide: true, stdio: 'ignore' });
+      // --startup: the core comes up hidden (its window and tray step aside for this app) and stays quiet if already running
+      const child = spawnImpl(c.python, [c.script, '--startup'], { cwd: c.cwd, detached: true, windowsHide: true, stdio: 'ignore' });
       child.on?.('error', (e) => log('jarvis_start_error', { error: String(e?.message ?? e).slice(0, 160) }));
       child.unref?.(); log('jarvis_start', {}); return true;
     } catch (e) { log('jarvis_start_error', { error: String(e?.message ?? e).slice(0, 160) }); return false; }
