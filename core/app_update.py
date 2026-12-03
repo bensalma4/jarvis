@@ -10,7 +10,7 @@ from pathlib import Path
 
 log = logging.getLogger('jarvis')
 REPO = 'bensalma4/jarvis'
-API = 'https://api.github.com/repos/{repo}/releases?per_page=10'
+API = 'https://api.github.com/repos/{repo}/releases?per_page=100'
 ASSET = re.compile(r'^JARVIS_[\w.\-]+_x64-setup\.exe$')
 EXE_NAMES = ('JARVIS.exe', 'roamies.exe', 'Roamies.exe')
 CHECK_EVERY = 3600                       # hourly: a quiet GitHub call
