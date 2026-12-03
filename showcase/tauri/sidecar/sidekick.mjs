@@ -157,8 +157,14 @@ const WAYLAND = SESSION === 'wayland';
 const POINTER_OK = seesPointer(process.platform, SESSION);
 const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 // Cursor size follows the pointer, which a Wayland session can't see over other apps.
-const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
-const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
+const SIZES = [['auto', 'Auto'], ['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
+const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'auto');
+// Ben's build: where it rests when he isn't typing to it (roamies/rest.js), and the edge glow while it speaks.
+const RESTS = [['side', 'At the side'], ['cursor', 'By the cursor']];
+const restNow = () => (RESTS.some(([s]) => s === config.restAt) ? config.restAt : 'side');
+const restUi = () => ui({ kind: 'rest', at: restNow(), glow: config.edgeGlow !== false });
+// Once: Auto size with the side rest (Ben asked for both; any other size stays a choice in Appearance).
+if (config.jarvisPlace !== 1) { config.jarvisPlace = 1; config.size = 'auto'; saveConfig(); }
 // What the sidekick looks like: the goo blob, JARVIS (a globe of light with a HUD reticle at cursor size) or
 // one of four characters, each with its own Fish Audio voice. Roamie's used to be JARVIS's, saved in every
 // config as fishVoice, so the voice comes from the look and that setting is no longer read. (With Gemini as the
@@ -2395,7 +2401,7 @@ function panelState() {
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? 'classic', looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
-    size: sizeNow(), sizes: SIZES,
+    size: sizeNow(), sizes: SIZES, restAt: restNow(), rests: RESTS, edgeGlow: config.edgeGlow !== false,
     replies: VOICE_ON() ? 'voice' : 'text', keepReplies: !!config.keepReplies, tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishVoice: config.fishVoices?.[config.look] ?? null, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
@@ -2648,6 +2654,8 @@ async function onMenu(id, via) {
   else if (id.startsWith('local:connect:')) connectServer(id.slice(14));
   else if (id.startsWith('local:remove:')) removeServer(id.slice(13));
   else if (id.startsWith('size:') && SIZES.some(([s]) => s === id.slice(5))) { config.size = id.slice(5); saveConfig(); ui({ kind: 'size', size: config.size }); menu(); }
+  else if (id.startsWith('rest:') && RESTS.some(([s]) => s === id.slice(5))) { config.restAt = id.slice(5); saveConfig(); restUi(); panel(); }
+  else if (id === 'edgeglow') { config.edgeGlow = config.edgeGlow === false; saveConfig(); restUi(); panel(); }
   else if (id.startsWith('look:')) setLook(id.slice(5));
   else if (id === 'replies:text') setReplies('text');
   else if (id === 'replies:voice') setReplies('voice');
@@ -3025,6 +3033,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'volume', v: volumeNow() / 100 });
     notchUi();
     ui({ kind: 'size', size: sizeNow() });
+    restUi();
     ui({ kind: 'look', look: config.look ?? 'classic' });
     if (config.avatarPin) ui({ kind: 'avatar_pin', ...config.avatarPin }); // pinned before a restart: back where they left it
     if (config.onboarded) ui({ kind: 'greet' });

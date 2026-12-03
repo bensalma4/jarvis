@@ -565,7 +565,8 @@
     { k: `addkey:${p.id}`, aria: `${p.keySaved ? 'Change the' : 'Add a'} ${p.label} API key` });
 
   // Settings, one page per concern.
-  const SIZE_TIPS = { default: 'My full size.', small: 'Half my size, so I take less of your screen.', cursor: 'I become a little arrow pointer, like your cursor.' };
+  const REST_TIPS = { side: 'Beside your work: where the front window leaves the most room.', cursor: 'Right by your cursor, wherever it goes.' };
+  const SIZE_TIPS = { auto: 'Big where there\'s room, smaller over your work and by the cursor.', default: 'My full size.', small: 'Half my size, so I take less of your screen.', cursor: 'I become a little arrow pointer, like your cursor.' };
   // The runnable models, one optgroup per signed-in provider, values 'provider:modelId'; `current` is the selected one ('' for none).
   // text: also the models that can't see images, in their own group per provider (subagents only).
   const modelOptgroups = (current, text = false) => state.providers.filter((p) => p.on).flatMap((p) => [
@@ -753,11 +754,14 @@
         toggle('Its models can see images', 'Most servers don\'t say, so tell me.', a.images, () => { a.images = !a.images; render(`img:${ADD}`); }, `img:${ADD}`)) : null);
   }
   function appearancePage() {
-    const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
+    const tabs = [['look', 'Look'], ['size', 'Size'], ['place', 'Place']], t = pageTab('appearance', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
     return [head, tabPanel('look-panel', t, t === 'look'
       ? group(null, 'Each look has its own name and voice.', null, lookTiles())
-      : group(null, 'How big I am on your screen.', null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
+      : t === 'size' ? group(null, 'How big I am on your screen.', null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS))
+      : group(null, 'Where I wait when you aren\'t typing to me. While you type, I come over to your cursor.', null,
+        picks('Rest', state.rests ?? [], state.restAt, (x) => act(`rest:${x}`), 'rest', REST_TIPS),
+        toggle('Edge glow while I speak', 'The edges of your screen light up softly while I talk.', state.edgeGlow, () => act('edgeglow'), 'edgeglow')))];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
   // them); hovering or focusing one makes it wave; picking it makes it cheer.

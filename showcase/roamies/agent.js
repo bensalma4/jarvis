@@ -364,6 +364,39 @@
       setStation(x, y, p.slice()); m.goTo(x, y);
       station.moving = true; station.rush = true; station.flee = 0; station.quietUntil = now + 4;
     };
+    // Ben's build (rest.js): unless he's typing to it, it rests at the side where the front window leaves the most
+    // room, at the size that fits there (Size: Auto). R.restAt: 'side' (default) or 'cursor' (follows, as before).
+    const sideMode = () => R.restAt !== 'cursor' && !pinSpot && !R.sidebar?.on && !!R.restSpot;
+    const rest = { key: '', idle: 0, at: -9, unit: 340, form: null };
+    const restCalc = (cursorToo = false) => {
+      // Its real size at Default: from the body now when it's at Default or Small, else the last one seen.
+      if (k.form === 'default' && k.R) rest.rDef = k.R; else if (k.form === 'small' && k.R) rest.rDef = k.R * 2;
+      const S = bounds(), rDef = rest.rDef ?? Math.max(28, Math.min(140, rest.unit * 0.15));
+      const avoid = [...(R.homeRects?.() ?? []), ...(R.panel?.rect ? [R.panel.rect] : [])];
+      const c = presence.cursor;
+      if (cursorToo && c) avoid.push([c[0] - AVOID(), c[1] - AVOID(), AVOID() * 2, AVOID() * 2]);
+      return R.restSpot(S, R.frontRect ?? null, rDef, avoid);
+    };
+    const goRest = (p = restCalc()) => {
+      if (pen.held || m.dragging || m.flung) return;
+      setStation(p.x, p.y); m.goTo(p.x, p.y); station.moving = true; station.flee = 0; station.quietUntil = now + 2;
+      rest.key = JSON.stringify(R.frontRect ?? null); rest.idle = 0; rest.at = now; rest.form = p.form;
+      if (R.autoSize && k.form !== p.form) k.morph?.(p.form);
+    };
+    const restTick = (dt) => {
+      const busyHere = (b && !b.closing) || !!tool;
+      if (station.byCursor) {
+        // Came over because Ben typed: stays while he types and while it answers, then back to the side.
+        rest.idle = busyHere ? 0 : rest.idle + dt;
+        if (rest.idle > 2.5) goRest();
+        return;
+      }
+      // Resting: moves only when the windows do (not mid-sentence), so it never wanders on its own.
+      if (busyHere || station.moving || now < rest.at + 2) return;
+      if (JSON.stringify(R.frontRect ?? null) !== rest.key) goRest();
+      // Back to the size that fits here after something else changed it (drawing with the pen, say).
+      else if (R.autoSize && rest.form && k.form !== rest.form && !k.morphing) k.morph?.(rest.form);
+    };
     const nextVariant = () => (ORDER.includes(forcedVariant) ? forcedVariant : ORDER[presence.n++ % ORDER.length]);
     // Popping up at the cursor: in place (materialize or crt), never dropping in from the top of the screen.
     const entrance = () => { let v = nextVariant(); if (v === 'drop' && station.byCursor && !forcedVariant) v = nextVariant(); return v; };
@@ -377,6 +410,7 @@
       // Game mode (sidebar.js): at the top of the panel at the screen's edge, never beside a cursor that isn't there.
       const dock = R.sidebar?.dock?.();
       if (dock) { setStation(dock[0], dock[1]); station.atDock = true; return dock; }
+      if (sideMode()) { const p = restCalc(); setStation(p.x, p.y); rest.key = JSON.stringify(R.frontRect ?? null); rest.at = now; rest.form = p.form; if (R.autoSize && k.form !== p.form) k.morph?.(p.form); return [p.x, p.y]; }
       const near = besideCursor();
       if (near) { setStation(near[0], near[1], presence.ptr.slice()); station.quietUntil = now + 4; return near; }
       const [cx, cy] = presence.cursor ?? [null, null];
@@ -890,7 +924,7 @@
       act: (name) => { if (tool) return false; ensureShown(); actUntil = now + (k.presence === 'in' ? 4.2 : 3.3); k.startAct(name); return true; },
       show: ({ summoned = false, variant } = {}) => {
         presence.lastActive = now; presence.summoned = summoned;
-        if (visible()) { if (summoned) comeToCursor(); return false; }
+        if (visible()) { if (summoned && !sideMode()) comeToCursor(); return false; }
         const [x, y] = spot();
         return k.appear(variant ?? entrance(), x, y);
       },
@@ -1012,7 +1046,7 @@
       get presence() { return k.presence; },
       // A listening bubble: live transcript plus a voice meter. set() takes the latest transcript.
       listen: (opts = {}) => {
-        comeToCursor();
+        if (!sideMode()) comeToCursor();
         ensureShown();
         const h = open('speech', '', { stream: true });
         const bb = b;
@@ -1037,6 +1071,7 @@
       // An input bubble: the host feeds it keystrokes with set(); it never times out.
       prompt: (opts = {}) => {
         comeToCursor();
+        if (sideMode() && R.autoSize && k.form !== 'small') k.morph?.('small');   // by the cursor: small, so it hides less
         ensureShown();
         const h = open('speech', '', { stream: true });
         const bb = b;
@@ -1199,7 +1234,7 @@
     const self = {
       ...plugin,
       update: (dt, env) => {
-        now += dt; W = env.w; H = env.h; SAFE = env.safe ?? R.safe;
+        now += dt; W = env.w; H = env.h; SAFE = env.safe ?? R.safe; rest.unit = R.unit?.(env) ?? rest.unit;
         pen.reduced = !!env.reduced;
         if (pen.held) {
           presence.lastActive = now;
@@ -1262,6 +1297,7 @@
           else if (!held && !pinSpot && station.byCursor && presence.ptr) { follow(env, dt); station.flee = 0; }
           else { fol.on = false; m.drive = null; }
           nativeStep(dt, self);
+          if (sideMode() && !held && !pen.held && !dock) restTick(dt);
           // While drawing, stay put: the user's cursor is supposed to come over here.
           if (!pinSpot && !held && env.mouse && !pen.held && !station.byCursor) {
             const cx = env.mouse.x, cy = env.mouse.y, dBody = Math.hypot(cx - m.x, cy - m.y);
@@ -1273,7 +1309,8 @@
             // Popped up beside the cursor for a request: stay there while it's talking, listening or working.
             const engaged = station.byCursor && ((b && !b.closing) || tool);
             station.flee = near && !onIt && !engaged && now > station.quietUntil ? station.flee + dt : Math.max(0, station.flee - dt * 2);
-            if (station.flee > 0.45 && !station.moving) {
+            if (station.flee > 0.45 && !station.moving && sideMode()) { goRest(restCalc(true)); k.S('hop'); }
+            else if (station.flee > 0.45 && !station.moving) {
               const [x, y] = pickSpot(cx, cy, m.x, m.y);
               k.stopAct?.(); setStation(x, y); m.goTo(x, y);
               station.moving = true; station.flee = 0; k.S('hop'); k.sq.kick(4);

@@ -550,7 +550,13 @@
     if (m.kind === 'notch') { if (Roamie.notch) { Roamie.notch.enabled = !!m.on; if (m.style) Roamie.notch.style = m.style; if (!m.on) Roamie.notch.close(); else sendRoamieAway(); } return; }
     if (m.kind === 'sound') { if (Roamie.sfx) Roamie.sfx.enabled = m.on; return; }
     if (m.kind === 'keep_replies') { Roamie.keepReplies = !!m.on; return; }
-    if (m.kind === 'size') { for (const t of Roamie.tiles ?? []) t.creature.setForm?.(m.size); return; }
+    if (m.kind === 'size') {
+      // Auto (Ben's build): it picks its size where it rests (rest.js, agent.js), starting from the default.
+      Roamie.autoSize = m.size === 'auto';
+      for (const t of Roamie.tiles ?? []) t.creature.setForm?.(m.size === 'auto' ? 'default' : m.size);
+      return;
+    }
+    if (m.kind === 'rest') { Roamie.restAt = m.at === 'cursor' ? 'cursor' : 'side'; Roamie.edgeGlow?.set(m.glow !== false); return; }
     if (m.kind === 'look') {
       for (const t of Roamie.tiles ?? []) t.creature.setLook?.(m.look);
       field.setAttribute('aria-label', `Message for ${NAMES[m.look] ?? NAMES.classic}`);

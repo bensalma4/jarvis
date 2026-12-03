@@ -39,6 +39,8 @@
     front(m) {
       S.enabled = m.enabled !== false;
       const r = m.rect && R.ink?.toLocal ? R.ink.toLocal(m.rect) : null;
+      // Where the front window is (overlay px): where JARVIS rests beside it (rest.js). Kept in memory only.
+      R.frontRect = r && r[2] > 40 && r[3] > 40 ? r : null;
       const full = S.enabled && !!r && r[0] <= 2 && r[1] <= 2 && r[0] + r[2] >= innerWidth - 2 && r[1] + r[3] >= innerHeight - 2;
       S.seen = full ? S.seen + 1 : 0;
       update();
