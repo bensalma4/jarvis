@@ -1,4 +1,4 @@
-# JARVIS (Ben's build of Roamies): Windows installer only, unsigned, no update feed.
+# JARVIS (Ben's build of Roamies, with his JARVIS core inside): Windows installer only, unsigned, no update feed.
 # Push a tag like `jarvis-v0.1.0` (or run it by hand) and the installer is attached to a GitHub release of that name.
 name: JARVIS Windows build
 
@@ -77,6 +77,24 @@ jobs:
             Copy-Item (Join-Path $tmp 'nsis_tauri_utils.dll') $add
             Write-Host "NSIS ready in $dir"
           } catch { Write-Host "Couldn't prefetch NSIS ($_); the bundler will download it itself." }
+
+      # One program: the JARVIS core (Python) is packaged by PyInstaller and ships inside the installer
+      # (src-tauri/tauri.windows.conf.json resources -> <app>/jarvis-core). No Python needed on the PC.
+      - name: Package the JARVIS core
+        working-directory: core
+        run: |
+          python --version
+          python -m pip install --disable-pip-version-check -q pyinstaller psutil
+          python -m PyInstaller --noconfirm --clean jarvis-core.spec
+
+      - name: Check the packaged core
+        working-directory: core
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'selftest.txt'
+          $p = Start-Process -FilePath 'dist\jarvis-core\jarvis-core.exe' -ArgumentList '--self-test', "`"$out`"" -Wait -PassThru
+          Get-Content $out
+          if ($p.ExitCode -ne 0) { Write-Host "::error::The packaged core is missing something (see above)"; exit 1 }
 
       - name: Build the installer
         env:

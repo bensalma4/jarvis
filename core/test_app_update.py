@@ -1,0 +1,55 @@
+import unittest, tempfile, hashlib, io, os, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import app_update as U
+
+PUB = '2026-12-01T19:52:48Z'
+DATA = b'x' * 1000
+
+
+def releases():
+    return [{'tag_name': 'jarvis-build-9', 'draft': True, 'published_at': PUB, 'assets': [{'name': 'JARVIS_0.1.54_x64-setup.exe'}]},
+            {'tag_name': 'other', 'draft': False, 'published_at': PUB, 'assets': [{'name': 'notes.txt'}]},
+            {'tag_name': 'jarvis-build-2', 'name': '', 'html_url': 'https://github.com/bensalma4/jarvis/releases/tag/jarvis-build-2',
+             'draft': False, 'prerelease': True, 'published_at': PUB,
+             'assets': [{'name': 'JARVIS_0.1.54_x64-setup.exe', 'size': len(DATA),
+                         'digest': 'sha256:' + hashlib.sha256(DATA).hexdigest(),
+                         'browser_download_url': 'https://github.com/bensalma4/jarvis/releases/download/jarvis-build-2/JARVIS_0.1.54_x64-setup.exe'}]}]
+
+
+class TestAppUpdate(unittest.TestCase):
+    def test_latest(self):
+        r = U.latest(fetch=lambda url: releases())
+        self.assertEqual(r['tag'], 'jarvis-build-2'); self.assertEqual(r['title'], 'jarvis-build-2')
+        self.assertEqual(r['size'], 1000); self.assertEqual(r['sha256'], hashlib.sha256(DATA).hexdigest())
+        self.assertEqual(r['published'], datetime(2026, 12, 1, 19, 52, 48, tzinfo=timezone.utc))
+        self.assertIsNone(U.latest(fetch=lambda url: releases()[:2]))
+
+    def test_installed_and_newer(self):
+        rel = U.latest(fetch=lambda url: releases()); t = rel['published']
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(U.installed_time([d]))
+            exe = Path(d) / 'JARVIS.exe'; exe.write_bytes(b'')
+            old = (t - timedelta(days=1)).timestamp(); os.utime(exe, (old, old))
+            self.assertEqual(U.installed_time([d]), datetime.fromtimestamp(old, timezone.utc))
+        self.assertFalse(U.is_newer(rel, None, None))                                   # not installed: no nagging
+        self.assertTrue(U.is_newer(rel, None, t - timedelta(days=1)))                   # installed before it came out
+        self.assertFalse(U.is_newer(rel, None, t + timedelta(minutes=5)))               # installed by hand right after
+        self.assertFalse(U.is_newer(rel, 'jarvis-build-2', t))                          # we installed this one
+        self.assertTrue(U.is_newer(rel, 'jarvis-build-1', t - timedelta(hours=1)))
+        self.assertFalse(U.is_newer(rel, None, t - timedelta(days=1), skipped='jarvis-build-2'))
+        self.assertTrue(U.install_dirs({'LOCALAPPDATA': 'C:\\L'})[0].name == 'JARVIS')
+
+    def test_download(self):
+        rel = U.latest(fetch=lambda url: releases()); seen = []
+        with tempfile.TemporaryDirectory() as d:
+            p = U.download(rel, d, opener=lambda u: io.BytesIO(DATA), progress=lambda g, t: seen.append(g))
+            self.assertEqual(p.read_bytes(), DATA); self.assertEqual(seen[-1], 1000)
+            with self.assertRaises(IOError): U.download(rel, d, opener=lambda u: io.BytesIO(DATA[:10]))
+            with self.assertRaises(IOError): U.download(rel, d, opener=lambda u: io.BytesIO(b'y' * 1000))
+            self.assertFalse(any(Path(d).glob('*.part')))
+            with self.assertRaises(ValueError): U.download(dict(rel, url='https://evil.com/x.exe'), d, opener=lambda u: io.BytesIO(DATA))
+
+
+if __name__ == '__main__':
+    unittest.main()

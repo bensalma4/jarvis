@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask JARVIS</title>
+<style>
+  :root {
+    --bg:#0b1119; --card:#131c28; --field:#0f1722; --border:#22303f; --text:#e3edf5; --muted:#8ea3b5;
+    --accent:#4fd1e6; --accent-dark:#1c4f5c; --warn:#f0b35a; --danger:#ef6f6c; --user:#16303a;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--text);
+    font:15px/1.55 "Segoe UI", system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--border); }
+  header .logo { font-weight:700; letter-spacing:.35em; color:var(--accent); font-size:15px; }
+  header .sub { color:var(--muted); font-size:12px; flex:1; }
+  button, select { font:inherit; font-size:13px; color:var(--text); background:#1d2a3a; border:1px solid var(--border);
+    border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button:hover, select:hover { background:#26384c; }
+  button.primary { background:var(--accent); color:#062027; border-color:var(--accent); font-weight:600; }
+  button.primary:hover { background:#6fdcee; }
+  button.toggle.on { background:var(--accent-dark); border-color:var(--accent); color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  #history { position:absolute; top:52px; right:16px; width:330px; max-height:60vh; overflow:auto; background:var(--card);
+    border:1px solid var(--border); border-radius:10px; padding:6px; display:none; z-index:5; box-shadow:0 8px 30px #0008; }
+  #history.open { display:block; }
+  #history div { padding:8px 10px; border-radius:6px; cursor:pointer; }
+  #history div:hover { background:#1d2a3a; }
+  #history small { color:var(--muted); display:block; }
+  main { flex:1; overflow-y:auto; padding:18px 16px 8px; scroll-behavior:smooth; }
+  .msg { max-width:92%; margin:0 0 14px; padding:10px 14px; border-radius:12px; word-wrap:break-word; }
+  .msg.user { background:var(--user); margin-inline-start:auto; border:1px solid #1f4653; }
+  .msg.bot { background:var(--card); border:1px solid var(--border); }
+  .msg.err { background:#2b1618; border:1px solid #5b2a2c; color:#ffc9c7; }
+  .msg p { margin:.35em 0; } .msg ul, .msg ol { margin:.35em 0; padding-inline-start:1.4em; }
+  .msg h1, .msg h2, .msg h3 { font-size:15px; margin:.6em 0 .3em; color:var(--accent); }
+  .msg code { background:var(--field); border:1px solid var(--border); border-radius:4px; padding:0 4px;
+    font:13px Consolas, "Cascadia Mono", monospace; direction:ltr; unicode-bidi:isolate; }
+  .msg pre { background:var(--field); border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; direction:ltr; text-align:left; }
+  .msg pre code { border:0; padding:0; background:none; }
+  .msg a { color:var(--accent); }
+  .msg img.shot { max-width:100%; border-radius:8px; border:1px solid var(--border); margin-top:6px; display:block; }
+  .acts { margin-top:8px; display:flex; flex-direction:column; gap:6px; }
+  .act { font-size:13px; padding:6px 10px; border-radius:8px; background:var(--field); border:1px solid var(--border); }
+  .act.ok::before { content:'✔ '; color:#5fd38d; } .act.fail::before { content:'✖ '; color:var(--danger); }
+  .card { border:1px solid var(--warn); background:#2a2213; border-radius:10px; padding:10px 12px; }
+  .card .t { font-weight:600; margin-bottom:8px; } .card .b { display:flex; gap:8px; }
+  .card .r { color:var(--muted); font-size:13px; margin-top:6px; }
+  .card pre.plan { background:var(--field); border:1px solid var(--border); border-radius:6px; padding:8px; margin:0 0 8px;
+    white-space:pre-wrap; font:12px/1.5 Consolas, "Cascadia Mono", monospace; color:var(--text); max-height:220px; overflow:auto; }
+  .prog { height:8px; background:var(--field); border-radius:4px; overflow:hidden; margin-top:8px; }
+  .prog > div { height:100%; width:0; background:var(--accent); transition:width .4s; }
+  details { margin-top:8px; color:var(--muted); font-size:12px; }
+  details summary { cursor:pointer; }
+  details pre { white-space:pre-wrap; max-height:260px; font-size:11.5px; }
+  .typing { color:var(--muted); font-size:13px; padding:0 4px 10px; display:none; }
+  .typing.on { display:block; }
+  .typing span { animation:blink 1.2s infinite; } .typing span:nth-child(2){animation-delay:.2s} .typing span:nth-child(3){animation-delay:.4s}
+  @keyframes blink { 0%,100%{opacity:.2} 50%{opacity:1} }
+  .empty { color:var(--muted); text-align:center; margin-top:12vh; }
+  .empty .big { font-size:22px; color:var(--text); margin-bottom:6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:16px; }
+  .chips button { border-radius:16px; }
+  footer { border-top:1px solid var(--border); padding:10px 12px 12px; }
+  .tools { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .tools .hint { color:var(--muted); font-size:12px; flex:1; }
+  .composer { display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; resize:none; min-height:44px; max-height:180px; background:var(--field); color:var(--text);
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px; font:inherit; outline:none; }
+  textarea:focus { border-color:var(--accent); }
+  #consent { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:9; }
+  #consent.open { display:flex; }
+  #consent .box { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px 22px; max-width:520px; }
+  #consent h2 { margin:0 0 8px; font-size:17px; color:var(--accent); }
+  #consent li { margin:4px 0; color:var(--text); } #consent p { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">JARVIS</span>
+  <span class="sub" id="sub">Ask anything · {{VERSION}}</span>
+  <button id="histBtn" title="Previous conversations">History</button>
+  <button id="newBtn" title="Start a new conversation">New chat</button>
+</header>
+<div id="history"></div>
+<main id="log"></main>
+<div class="typing" id="typing">JARVIS is thinking<span>.</span><span>.</span><span>.</span></div>
+<footer>
+  <div class="tools">
+    <button class="toggle" id="screenBtn" title="Attach a picture of the window you were working in (only when on)">📷 Look at my screen</button>
+    <select id="mode" title="Model">
+      <option value="fast">Fast · Haiku</option>
+      <option value="smart">Smart · Sonnet</option>
+    </select>
+    <span class="hint" id="hint">Enter = send · Shift+Enter = new line</span>
+  </div>
+  <div class="composer">
+    <textarea id="input" dir="auto" rows="1" placeholder="Ask JARVIS…  /  …שאל את JARVIS"></textarea>
+    <button class="primary" id="sendBtn">Send</button>
+  </div>
+</footer>
+<div id="consent"><div class="box">
+  <h2>Before your first question</h2>
+  <p>Ask JARVIS sends to Claude (Anthropic API):</p>
+  <ul>
+    <li>Your question, and a screenshot of one window only when you turn on 📷.</li>
+    <li>Live context: current app and window title, your work sessions, PC load, habits, saved tasks and JARVIS memory (see Memory in JARVIS).</li>
+  </ul>
+  <p>Hidden titles (private windows, blocked words) never leave your PC. Each answer shows exactly what was used under “Context sent”.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+    <button id="consentNo">Not now</button><button class="primary" id="consentYes">I understand, continue</button>
+  </div>
+</div></div>
+<script>
+'use strict';
+const TOKEN = '{{TOKEN}}';
+const $ = id => document.getElementById(id);
+const log = $('log'), input = $('input');
+let conv = localStorage.getItem('jarvis-conv') || '';
+let busy = false;
+
+async function api(path, body) {
+  const opt = { headers: { 'X-Jarvis-Token': TOKEN } };
+  if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  let data = {}; try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+
+// ---------- safe markdown (escape first, then a small subset) ----------
+function esc(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function inline(s) {
+  return s.replace(/`([^`]+)`/g, '<code>$1</code>')
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+}
+function md(text) {
+  const parts = esc(text).split(/```[a-zA-Z0-9]*\n?/);
+  let html = '';
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) { html += '<pre><code>' + part.replace(/\n$/, '') + '</code></pre>'; return; }
+    let list = null;
+    const close = () => { if (list) { html += '</' + list + '>'; list = null; } };
+    for (const raw of part.split('\n')) {
+      const line = raw.trimEnd();
+      let m;
+      if (!line.trim()) { close(); continue; }
+      if ((m = line.match(/^#{1,3}\s+(.*)/))) { close(); html += '<h3>' + inline(m[1]) + '</h3>'; continue; }
+      if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { if (list !== 'ul') { close(); html += '<ul>'; list = 'ul'; } html += '<li>' + inline(m[1]) + '</li>'; continue; }
+      if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); html += '<ol>'; list = 'ol'; } html += '<li>' + inline(m[1]) + '</li>'; continue; }
+      close(); html += '<p>' + inline(line) + '</p>';
+    }
+    close();
+  });
+  return html;
+}
+
+// ---------- rendering ----------
+function scrollDown() { log.scrollTop = log.scrollHeight; }
+function emptyState() {
+  log.innerHTML = '';
+  const d = document.createElement('div'); d.className = 'empty';
+  d.innerHTML = '<div class="big">How can I help?</div><div>I can see what you are working on and how your PC is doing – and open things for you.</div><div class="chips"></div>';
+  const chips = d.querySelector('.chips');
+  ['What did I work on today?', 'Why is my computer slow?', 'איפה עצרתי אתמול?', 'Open the apps I usually start with'].forEach(q => {
+    const b = document.createElement('button'); b.textContent = q; b.dir = 'auto';
+    b.onclick = () => { input.value = q; send(); }; chips.appendChild(b);
+  });
+  log.appendChild(d);
+}
+function card(w, live) {
+  const c = document.createElement('div'); c.className = 'card';
+  c.dir = 'ltr';                       // JARVIS's own labels are English
+  const t = document.createElement('div'); t.className = 't'; t.textContent = '⚠ JARVIS wants to: ' + w.label; c.appendChild(t);
+  if (w.details && w.details.length) { const pre = document.createElement('pre'); pre.className = 'plan'; pre.dir = 'ltr';
+    pre.textContent = w.details.slice(1).join('\n'); c.appendChild(pre); }
+  const r = document.createElement('div'); r.className = 'r'; r.dir = 'auto';
+  if (!live) { r.textContent = 'Expired (from an earlier session).'; c.appendChild(r); return c; }
+  const b = document.createElement('div'); b.className = 'b';
+  const yes = document.createElement('button'); yes.className = 'primary'; yes.textContent = 'Allow';
+  const no = document.createElement('button'); no.textContent = 'Deny';
+  const answer = async allow => {
+    yes.disabled = no.disabled = true;
+    try {
+      const x = await api('/api/confirm', { id: w.id, allow }); r.textContent = (x.ok ? '' : '✖ ') + x.result;
+      if (x.job) follow(x.job, c, false);
+    } catch (e) { r.textContent = '✖ ' + e.message; }
+  };
+  yes.onclick = () => answer(true); no.onclick = () => answer(false);
+  b.append(yes, no); c.append(b, r); return c;
+}
+// ---------- file jobs: progress, then Open folder / Undo ----------
+function follow(jobId, box, isUndo) {
+  const bar = document.createElement('div'); bar.className = 'prog'; const fill = document.createElement('div'); bar.appendChild(fill);
+  const line = document.createElement('div'); line.className = 'r'; line.dir = 'ltr'; box.append(bar, line);
+  const tick = async () => {
+    let s; try { s = await api('/api/job?id=' + encodeURIComponent(jobId)); } catch (e) { line.textContent = '✖ ' + e.message; return; }
+    fill.style.width = s.percent + '%';
+    if (s.status === 'running') { line.textContent = `${s.done_files}/${s.total_files} files · ${s.done_bytes} of ${s.total_bytes} · ${s.current}`; return setTimeout(tick, 700); }
+    line.textContent = `${s.error_count ? '⚠' : '✔'} ${isUndo ? 'Undone' : 'Done'}: ${s.done_files} of ${s.total_files} files in ${s.seconds}s` + (s.error_count ? ` · ${s.error_count} problems` : '');
+    if (s.errors.length) { const pre = document.createElement('pre'); pre.className = 'plan'; pre.textContent = s.errors.join('\n'); box.appendChild(pre); }
+    if (isUndo) return;
+    const b = document.createElement('div'); b.className = 'b'; b.style.marginTop = '8px';
+    if (s.target) { const o = document.createElement('button'); o.textContent = 'Open folder';
+      o.onclick = async () => { const x = await api('/api/open', { path: s.target }); if (!x.ok) line.textContent = '✖ ' + x.result; }; b.appendChild(o); }
+    const u = document.createElement('button'); u.textContent = 'Undo';
+    u.onclick = async () => { u.disabled = true; const x = await api('/api/undo', { id: jobId }); if (x.ok) follow(x.job, box, true); else line.textContent = '✖ ' + x.result; };
+    b.appendChild(u); box.appendChild(b);
+  };
+  tick();
+}
+function addMsg(role, text, meta, shot, live) {
+  if (log.querySelector('.empty')) log.innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'msg ' + (role === 'user' ? 'user' : role === 'error' ? 'err' : 'bot');
+  d.dir = 'auto';                      // one direction per message (from its first letters); lines inside follow it
+  if (role === 'user') d.textContent = text;
+  else d.innerHTML = md(text);
+  if (shot) { const img = document.createElement('img'); img.className = 'shot'; img.src = shot; img.alt = 'screenshot'; d.appendChild(img); }
+  else if (meta && meta.screenshot && role === 'user') { const s = document.createElement('div'); s.style.cssText = 'color:var(--muted);font-size:12px;margin-top:4px'; s.textContent = '📷 screenshot attached'; d.appendChild(s); }
+  if (meta && role === 'assistant' && ((meta.done || []).length || (meta.waiting || []).length)) {
+    const box = document.createElement('div'); box.className = 'acts';
+    for (const a of (meta.done || [])) { const x = document.createElement('div'); x.className = 'act ' + (a.ok ? 'ok' : 'fail'); x.dir = 'auto'; x.textContent = a.label; box.appendChild(x); }
+    for (const w of (meta.waiting || [])) box.appendChild(card(w, live));
+    d.appendChild(box);
+  }
+  if (meta && role === 'assistant') {
+    const det = document.createElement('details');
+    const tools = (meta.tools || []).map(t => '• ' + t.tool + (Object.keys(t.input || {}).length ? ' ' + JSON.stringify(t.input) : '')).join('\n') || '• none';
+    det.innerHTML = '<summary>Context sent · ' + esc(meta.model || '') + ' · ' + (meta.seconds || 0) + 's · $' + Number(meta.cost || 0).toFixed(4) + '</summary>';
+    const pre = document.createElement('pre');
+    pre.textContent = 'Always sent:\n' + (meta.brief || '') + (meta.screenshot ? '\n+ screenshot of one window' : '') + '\n\nLooked up:\n' + tools +
+      '\n\nDetails:\n' + JSON.stringify((meta.tools || []).map(t => ({ tool: t.tool, result: t.result })), null, 1).slice(0, 6000);
+    det.appendChild(pre); d.appendChild(det);
+  }
+  log.appendChild(d); scrollDown();
+}
+
+async function loadConv(id) {
+  conv = id; localStorage.setItem('jarvis-conv', conv);
+  if (!conv) return emptyState();
+  const h = await api('/api/history?conv=' + encodeURIComponent(conv));
+  if (!h.messages.length) return emptyState();
+  log.innerHTML = '';
+  for (const m of h.messages) {
+    const text = m.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+    addMsg(m.role, text, m.meta, null);
+  }
+}
+
+async function send() {
+  const text = input.value.trim(); const screen = $('screenBtn').classList.contains('on');
+  if (busy || (!text && !screen)) return;
+  busy = true; $('sendBtn').disabled = true; $('typing').classList.add('on');
+  input.value = ''; autosize();
+  addMsg('user', text || '📷 (screenshot only)', { screenshot: screen }, null);
+  try {
+    if (!conv) conv = (await api('/api/new', {})).conv;
+    const r = await api('/api/send', { conv, text, screen, mode: $('mode').value });
+    conv = r.conv; localStorage.setItem('jarvis-conv', conv);
+    if (r.screenshot) { const users = log.querySelectorAll('.msg.user');
+      const u = users[users.length - 1]; if (u) { const img = document.createElement('img'); img.className = 'shot'; img.src = r.screenshot; u.appendChild(img); } }
+    addMsg('assistant', r.text, r.meta, null, true);
+    $('screenBtn').classList.remove('on');
+  } catch (e) {
+    addMsg('error', e.message);
+  } finally {
+    busy = false; $('sendBtn').disabled = false; $('typing').classList.remove('on'); input.focus();
+  }
+}
+
+function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 180) + 'px'; }
+input.addEventListener('input', autosize);
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('sendBtn').onclick = send;
+$('screenBtn').onclick = () => { $('screenBtn').classList.toggle('on');
+  $('hint').textContent = $('screenBtn').classList.contains('on') ? 'The window you were working in will be attached to your next message.' : 'Enter = send · Shift+Enter = new line'; };
+$('newBtn').onclick = () => { conv = ''; localStorage.removeItem('jarvis-conv'); emptyState(); input.focus(); };
+$('histBtn').onclick = async () => {
+  const box = $('history');
+  if (box.classList.toggle('open')) {
+    const s = await api('/api/state'); box.innerHTML = '';
+    if (!s.conversations.length) box.innerHTML = '<div><small>No conversations yet.</small></div>';
+    for (const c of s.conversations) {
+      const d = document.createElement('div'); const t = document.createElement('span'); t.dir = 'auto'; t.textContent = c.title || '(screenshot)';
+      const sm = document.createElement('small'); sm.textContent = new Date(c.ts).toLocaleString();
+      d.append(t, sm); d.onclick = () => { box.classList.remove('open'); loadConv(c.conv); }; box.appendChild(d);
+    }
+  }
+};
+document.addEventListener('click', e => { if (!e.target.closest('#history') && e.target.id !== 'histBtn') $('history').classList.remove('open'); });
+$('mode').value = localStorage.getItem('jarvis-mode') || 'fast';
+$('mode').onchange = () => localStorage.setItem('jarvis-mode', $('mode').value);
+$('consentYes').onclick = async () => { await api('/api/consent', { accept: true }); $('consent').classList.remove('open'); input.focus(); };
+$('consentNo').onclick = () => window.close();
+
+(async () => {
+  try {
+    const s = await api('/api/state');
+    if (!s.consent) $('consent').classList.add('open');
+    await loadConv(conv);
+  } catch (e) { addMsg('error', 'Could not reach JARVIS: ' + e.message + '. Close this window and open Ask JARVIS again.'); }
+  input.focus();
+})();
+</script>
+</body>
+</html>

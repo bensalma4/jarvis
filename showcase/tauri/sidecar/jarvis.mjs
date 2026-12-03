@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const NAME = 'jarvis';
 /** JARVIS tools that JARVIS itself asks Ben about (its own Allow, showing exactly what will happen) before doing
@@ -32,15 +33,41 @@ export function corePath(env = process.env, platform = process.platform) {
   return f ? path.join(path.dirname(f), 'core.json') : null;
 }
 
-/** How to start the core (written by it on every start): { python, script, cwd }, or null if it isn't installed. */
+/** How to start the core (written by it on every start): { python, script, cwd } from source, { exe, cwd, bundled }
+ *  when it runs packaged inside this app, or null if it isn't installed. */
 export function readCore(file, read = readFileSync, exists = existsSync) {
   if (!file) return null;
   try {
     const j = JSON.parse(String(read(file, 'utf8')));
+    if (j.bundled === true) {
+      if (!/^jarvis-core\.exe$/i.test(path.win32.basename(String(j.exe))) || !exists(j.exe)) return null;
+      return { exe: String(j.exe), cwd: String(j.cwd || path.win32.dirname(j.exe)), bundled: true };
+    }
     if (!/python[w]?(\.exe)?$/i.test(path.basename(String(j.python))) || !/\.py$/i.test(String(j.script))) return null;
     if (!exists(j.python) || !exists(j.script)) return null;
     return { python: String(j.python), script: String(j.script), cwd: String(j.cwd || path.dirname(j.script)) };
   } catch { return null; }
+}
+
+/** The core this app ships (one program, one installer): <app>/jarvis-core/jarvis-core.exe beside the sidecar
+ *  folder, on Windows. Null elsewhere (a source checkout, macOS, Linux). */
+export function bundledCorePath(base = import.meta.url, platform = process.platform) {
+  if (platform !== 'win32') return null;
+  try { return fileURLToPath(new URL('../jarvis-core/jarvis-core.exe', base)); } catch { return null; }
+}
+
+/** What to run to start the core: the packaged one when this app has it, else what core.json says. */
+export function coreLaunch(bundled, c, exists = existsSync) {
+  if (bundled && exists(bundled)) return { cmd: bundled, args: ['--startup'], cwd: path.win32.dirname(bundled), bundled: true };
+  if (c?.exe) return { cmd: c.exe, args: ['--startup'], cwd: c.cwd, bundled: true };
+  if (c?.python) return { cmd: c.python, args: [c.script, '--startup'], cwd: c.cwd, bundled: false };
+  return null;
+}
+
+/** The running core (as core.json describes it) isn't the one this app ships: the old separate install. */
+export function isOldCore(bundled, c, exists = existsSync) {
+  if (!bundled || !exists(bundled) || !c) return false;
+  return !(c.exe && path.win32.normalize(c.exe).toLowerCase() === path.win32.normalize(bundled).toLowerCase());
 }
 
 /** The link file's contents, or null when JARVIS isn't running (no file) or it's unreadable. */
@@ -79,23 +106,24 @@ export function promptLine(userName) {
  * to try again later, e.g. while busy). fetchImpl, file, now, setTimer: for tests.
  */
 export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = () => {}, fetchImpl = globalThis.fetch,
-  file = linkPath(), core = corePath(), read = readFileSync, exists = existsSync, spawnImpl = spawn, onChange = () => {},
+  file = linkPath(), core = corePath(), bundled = bundledCorePath(), read = readFileSync, exists = existsSync, spawnImpl = spawn, onChange = () => {},
   now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let link = null, last = null, pending = [], timer = null, stopped = false, connecting = null, lastStart = 0, wasLinked = false;
   let quiet = false;
+  let migrated = false, migrating = false;   // the old separate core: asked to quit once per run, then the shipped one starts
 
   function changed() { const l = !!link; if (l !== wasLinked) { wasLinked = l; onChange(l); } }
 
   /** Start the core (hidden, detached: it lives on its own). force: Ben asked, so don't wait out the pause. */
   function startCore(force = false) {
-    const c = readCore(core, read, exists);
-    if (!c || (!force && (stopped || now() - lastStart < START_EVERY_MS))) return false;
+    const go = coreLaunch(bundled, readCore(core, read, exists), exists);
+    if (!go || (!force && (stopped || now() - lastStart < START_EVERY_MS))) return false;
     lastStart = now();
     try {
       // --startup: the core comes up hidden (its window and tray step aside for this app) and stays quiet if already running
-      const child = spawnImpl(c.python, [c.script, '--startup'], { cwd: c.cwd, detached: true, windowsHide: true, stdio: 'ignore' });
+      const child = spawnImpl(go.cmd, go.args, { cwd: go.cwd, detached: true, windowsHide: true, stdio: 'ignore' });
       child.on?.('error', (e) => log('jarvis_start_error', { error: String(e?.message ?? e).slice(0, 160) }));
-      child.unref?.(); log('jarvis_start', {}); return true;
+      child.unref?.(); log('jarvis_start', { bundled: go.bundled }); return true;
     } catch (e) { log('jarvis_start_error', { error: String(e?.message ?? e).slice(0, 160) }); return false; }
   }
 
@@ -124,8 +152,17 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     if (!l) {
       if (link) log('jarvis_unlink', {});
       link = null; last = null; quiet = false; changed();
-      if (getConfig().jarvisAutoStart !== false) startCore();
+      if (getConfig().jarvisAutoStart !== false || migrating) startCore(migrating);
+      migrating = false;
       return IDLE_MS;
+    }
+    // One program: the old separately installed core is still running – ask it to quit (once), then start the one
+    // this app ships. Its data (memory, comments, settings, key) is the same folder, so nothing is lost.
+    if (!migrated && isOldCore(bundled, readCore(core, read, exists), exists)) {
+      migrated = true; migrating = true; log('jarvis_migrate', {});
+      await command('quit').catch(() => false);
+      link = null; last = null; changed();
+      return 3000;
     }
     if (!link || linkKey(link) !== linkKey(l)) { link = l; last = null; }
     connecting ??= ensureConnection(l).catch((e) => log('jarvis_link_error', { error: String(e?.message ?? e).slice(0, 160) })).finally(() => { connecting = null; });
@@ -162,7 +199,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     /** An app from Ben's own do-not-disturb list (empty unless he fills it) is in front. Information only: interrupting
      *  him or taking the mouse is asked, not guessed. */
     quiet: () => !!link && quiet,
-    status: () => ({ linked: !!link, quiet: !!link && quiet, version: link?.version ?? '', core: !!readCore(core, read, exists), starting: !link && now() - lastStart < START_EVERY_MS }),
+    status: () => ({ linked: !!link, quiet: !!link && quiet, version: link?.version ?? '', core: !!coreLaunch(bundled, readCore(core, read, exists), exists), starting: !link && now() - lastStart < START_EVERY_MS }),
     startCore, command,
     /** Quit JARVIS (one app): stop watching first, so the core isn't started again on the way out, then quit it. */
     async quit() { stopped = true; clearTimer(timer); return command('quit').catch(() => false); },

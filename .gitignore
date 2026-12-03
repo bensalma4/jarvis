@@ -20,3 +20,9 @@ node_modules/
 *.tmp
 .vscode/
 .idea/
+
+# JARVIS core: PyInstaller output
+core/build/
+core/dist/
+core/__pycache__/
+core/selftest.txt

@@ -56,3 +56,9 @@ stopping the release; `latest.json` lists Linux only when its AppImage is there.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.
 - Never commit secrets (Apple ID passwords, certificates, `~/.gg/auth.json`); signing credentials go in GitHub Actions secrets.
+
+## JARVIS (Ben's build)
+
+`core/` is the JARVIS core (Python; see `core/README.md`). The Windows workflow packages it with PyInstaller and ships
+it inside the installer; `src-tauri/windows/hooks.nsh` stops `jarvis-core.exe` before files are replaced. Run the core
+tests (`core/test_*.py`) with every core change, and keep `bundle.MODULES` in step with its modules.

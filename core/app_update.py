@@ -1,0 +1,85 @@
+"""Updates for the JARVIS app (Ben's build on Roamies, github.com/bensalma4/jarvis).
+
+The app's own updater is off (upstream releases must never replace it), so JARVIS core checks the repo's releases,
+and when a newer installer is out, offers "Install" (download, verify size and SHA-256, run the installer).
+Nothing is downloaded or run without Ben's click.
+"""
+import hashlib, json, logging, os, re, urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+log = logging.getLogger('jarvis')
+REPO = 'bensalma4/jarvis'
+API = 'https://api.github.com/repos/{repo}/releases?per_page=10'
+ASSET = re.compile(r'^JARVIS_[\w.\-]+_x64-setup\.exe$')
+EXE_NAMES = ('JARVIS.exe', 'roamies.exe', 'Roamies.exe')
+CHECK_EVERY = 3600                       # hourly: a quiet GitHub call
+GRACE = timedelta(minutes=15)            # a build installed by hand shortly after it was published counts as current
+TIMEOUT = 20
+
+
+def _get(url, accept='application/vnd.github+json'):
+    req = urllib.request.Request(url, headers={'Accept': accept, 'User-Agent': 'JARVIS-core'})
+    return urllib.request.urlopen(req, timeout=TIMEOUT)
+
+
+def latest(repo=REPO, fetch=None):
+    """Newest published release that has a Windows installer, or None."""
+    fetch = fetch or (lambda url: json.loads(_get(url).read()))
+    for r in fetch(API.format(repo=repo)):
+        if r.get('draft'): continue
+        a = next((a for a in r.get('assets', []) if ASSET.match(a.get('name', ''))), None)
+        if not a: continue
+        digest = a.get('digest') or ''
+        return {'tag': r['tag_name'], 'title': r.get('name') or r['tag_name'], 'page': r.get('html_url', ''),
+                'published': datetime.fromisoformat(r['published_at'].replace('Z', '+00:00')),
+                'name': a['name'], 'size': int(a['size']), 'url': a['browser_download_url'],
+                'sha256': digest.split(':', 1)[1].lower() if digest.startswith('sha256:') else None}
+    return None
+
+
+def install_dirs(env=os.environ):
+    out = []
+    if env.get('LOCALAPPDATA'): out.append(Path(env['LOCALAPPDATA']) / 'JARVIS')
+    for k in ('ProgramFiles', 'ProgramW6432'):
+        if env.get(k): out.append(Path(env[k]) / 'JARVIS')
+    return out
+
+
+def installed_time(dirs=None):
+    """When the installed app was put in place (its exe's time), or None when it isn't installed."""
+    times = []
+    for d in dirs if dirs is not None else install_dirs():
+        for n in EXE_NAMES:
+            p = Path(d) / n
+            try: times.append(datetime.fromtimestamp(p.stat().st_mtime, timezone.utc))
+            except OSError: pass
+    return max(times) if times else None
+
+
+def is_newer(rel, installed_tag=None, installed_at=None, skipped=None):
+    """Should Ben be offered this release?"""
+    if not rel or rel['tag'] == skipped: return False
+    if installed_tag: return rel['tag'] != installed_tag and (installed_at is None or rel['published'] > installed_at - GRACE)
+    return installed_at is not None and rel['published'] > installed_at + GRACE
+
+
+def download(rel, folder, opener=None, progress=None):
+    """Download the installer to folder, verified (size and SHA-256 when GitHub gives one). Returns its path."""
+    folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
+    if not ASSET.match(rel['name']) or not rel['url'].startswith('https://github.com/'):
+        raise ValueError('Unexpected installer address.')
+    dest = folder / rel['name']; part = dest.with_suffix('.part'); h = hashlib.sha256(); got = 0
+    resp = (opener or (lambda u: _get(u, 'application/octet-stream')))(rel['url'])
+    with resp, open(part, 'wb') as f:
+        while True:
+            chunk = resp.read(1 << 16)
+            if not chunk: break
+            f.write(chunk); h.update(chunk); got += len(chunk)
+            if progress: progress(got, rel['size'])
+    if got != rel['size']:
+        part.unlink(missing_ok=True); raise IOError(f'Download incomplete ({got} of {rel["size"]} bytes).')
+    if rel.get('sha256') and h.hexdigest() != rel['sha256']:
+        part.unlink(missing_ok=True); raise IOError('Download does not match its checksum; not installing it.')
+    os.replace(part, dest)
+    return dest

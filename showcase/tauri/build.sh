@@ -20,6 +20,9 @@ TRIPLE="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
 case "$TRIPLE" in *-windows-*|*-linux-*) ./fetch-onnxruntime.sh "$TRIPLE" ;; esac
 case "$TRIPLE" in
   *-windows-*)
+    # The JARVIS core (Python, packaged by PyInstaller into ../../core/dist/jarvis-core by the CI workflow) ships
+    # inside the app as a resource. A local build without it still bundles: an empty folder stands in.
+    mkdir -p ../../core/dist/jarvis-core
     mkdir -p src-tauri/binaries
     # ONNX Runtime in the voice helper needs the Visual C++ runtime, which a fresh Windows can lack (#121): it's
     # installed beside the helpers (app-local, as Microsoft allows), copied from this build machine.

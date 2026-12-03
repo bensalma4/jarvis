@@ -5,12 +5,18 @@
       "vcruntime/msvcp140_1.dll": "msvcp140_1.dll",
       "vcruntime/vcruntime140.dll": "vcruntime140.dll",
       "vcruntime/vcruntime140_1.dll": "vcruntime140_1.dll",
-      "onnxruntime/onnxruntime.dll": "onnxruntime.dll"
+      "onnxruntime/onnxruntime.dll": "onnxruntime.dll",
+      "../../../core/dist/jarvis-core/": "jarvis-core/"
     },
     "externalBin": [
       "binaries/roamies-voice",
       "binaries/roamies-hands",
       "binaries/roamies-node"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
   }
 }

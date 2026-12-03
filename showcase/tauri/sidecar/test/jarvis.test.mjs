@@ -121,4 +121,51 @@ busyNow = true; await timers5.shift()(); fs.rmSync(file); await timers5.shift()(
 link5.stop();
 assert.equal(J.selfGated('jarvis', 'close_app'), true); assert.equal(J.selfGated('jarvis', 'get_now'), false);
 assert.equal(J.selfGated('notes', 'close_app'), false);
+// One program: the app ships the core (<app>/jarvis-core/jarvis-core.exe) and starts that one
+{
+  const appDir = path.join(TMP, 'app'); fs.mkdirSync(path.join(appDir, 'jarvis-core'), { recursive: true }); fs.mkdirSync(path.join(appDir, 'sidecar'));
+  const exe = path.join(appDir, 'jarvis-core', 'jarvis-core.exe'); fs.writeFileSync(exe, 'x');
+  const base = new URL('file://' + path.join(appDir, 'sidecar', 'sidekick.mjs').replace(/\\/g, '/'));
+  assert.equal(J.bundledCorePath(base, 'win32'), exe);
+  assert.equal(J.bundledCorePath(base, 'darwin'), null);
+  // core.json from the packaged core
+  const cf = path.join(TMP, 'core2.json');
+  fs.writeFileSync(cf, JSON.stringify({ exe, cwd: path.dirname(exe), version: '0.16.0', bundled: true }));
+  assert.deepEqual(J.readCore(cf), { exe, cwd: path.dirname(exe), bundled: true });
+  fs.writeFileSync(cf, JSON.stringify({ exe: path.join(TMP, 'evil.exe'), bundled: true })); assert.equal(J.readCore(cf), null);
+  // what to run: the shipped core first, then core.json
+  const src = { python: py, script, cwd: TMP };
+  assert.deepEqual(J.coreLaunch(exe, src), { cmd: exe, args: ['--startup'], cwd: path.win32.dirname(exe), bundled: true });
+  assert.deepEqual(J.coreLaunch(null, src), { cmd: py, args: [script, '--startup'], cwd: TMP, bundled: false });
+  assert.deepEqual(J.coreLaunch(path.join(TMP, 'missing.exe'), src).bundled, false);
+  assert.equal(J.coreLaunch(null, null), null);
+  // the old separate core is the one running when core.json says python+script (or another exe)
+  assert.equal(J.isOldCore(exe, src), true);
+  assert.equal(J.isOldCore(exe, { exe, cwd: '', bundled: true }), false);
+  assert.equal(J.isOldCore(exe, { exe: exe.toUpperCase(), cwd: '', bundled: true }), false, 'case-insensitive on Windows');
+  assert.equal(J.isOldCore(null, src), false, 'no shipped core: nothing to migrate');
+  assert.equal(J.isOldCore(exe, null), false);
+
+  // migration: linked to the old core -> it's asked to quit once, then the shipped core is started right away
+  write({ url: 'http://127.0.0.1:47821/mcp', token: 'old', version: '0.15.1' });
+  const posts = [], spawnedM = []; let tm = NOW;
+  const linkM = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, deliver: async () => true, file, core: coreFile, bundled: exe,
+    fetchImpl: async (url, opts) => { if (opts?.method === 'POST') { posts.push(url); fs.rmSync(file, { force: true }); return { ok: true }; } return { ok: true, json: async () => ({ notes: [], last: 0 }) }; },
+    spawnImpl: (cmd, args) => { spawnedM.push([cmd, args]); return fake(); }, now: () => tm });
+  fs.writeFileSync(coreFile, JSON.stringify({ python: py, script, cwd: TMP }));     // the old core wrote this
+  assert.equal(await linkM.poll(), 3000);
+  assert.deepEqual(posts, ['http://127.0.0.1:47821/mcp/quit']);
+  await linkM.poll();                                                                  // it's gone: start the shipped one
+  assert.deepEqual(spawnedM, [[exe, ['--startup']]]);
+  // the shipped core is up and wrote its core.json: no more migrating
+  write({ url: 'http://127.0.0.1:47822/mcp', token: 'new', version: '0.16.0' });
+  fs.writeFileSync(coreFile, JSON.stringify({ exe, cwd: path.dirname(exe), version: '0.16.0', bundled: true }));
+  assert.equal(await linkM.poll(), J.POLL_MS); assert.equal(posts.length, 1);
+  assert.equal(linkM.status().core, true);
+  // once per run: if something odd brings the old one back, it isn't asked again (no loop)
+  write({ url: 'http://127.0.0.1:47821/mcp', token: 'old', version: '0.15.1' });
+  fs.writeFileSync(coreFile, JSON.stringify({ python: py, script, cwd: TMP }));
+  await linkM.poll(); assert.equal(posts.length, 1);
+  fs.writeFileSync(coreFile, JSON.stringify({ python: py, script, cwd: TMP }));
+}
 console.log('jarvis link ok');
