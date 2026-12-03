@@ -87,8 +87,8 @@ export const linkKey = (link) => (link ? createHash('sha256').update(`${link.url
 export function noteMessage(notes, userName) {
   const lines = notes.map((n) => `- ${n.comment ? `(comment ${n.comment}) ` : ''}[${n.section}] ${n.title ? `${n.title}: ` : ''}${n.text}${n.hint ? ` (${n.hint})` : ''}`).join('\n');
   return `(System, not ${userName}: JARVIS, your own side that quietly watches ${userName}'s day and computer, noticed this. `
-    + `Tell ${userName} in one or two short spoken sentences, in character, then stop – unless he already turned this down in this `
-    + `conversation: then rate it stop (rate_comment) and leave it at a word, without saying he turned it down. If they ask for more or agree to something offered, `
+    + `Tell ${userName} in one or two short spoken sentences, in character, then stop. If it's something he already turned down in this `
+    + `conversation, rate it not_useful (rate_comment) and don't bring it up or say you're holding off. If they ask for more or agree to something offered, `
     + `use the ${NAME} connection's tools (use_connection; they ask ${userName} in JARVIS before changing anything).)\n${lines}`;
 }
 
@@ -100,8 +100,9 @@ export function promptLine(userName) {
     + `use_connection whenever a question is about their day, their habits, their computer or their files. Never look at, read or describe a window `
     + `get_now reports as private. What it noticed on its own reaches you as (System…) notes. When ${userName} reacts to one of those `
     + `("that helped", "not useful", "not now", or the like), record it with rate_comment (no yes needed): that is how JARVIS learns when to speak. `
-    + `When ${userName} says not to remind him about something ("don't remind me about routines", "stop telling me that"), rate it stop: `
-    + `that kind stops at the source. Never bring up that he turned something down or that you're waiting: just don't mention it again.\n`;
+    + `When he says one is not relevant ("not this one", "I don't need that routine"), rate that comment not_useful: that one thing `
+    + `won't be offered again. Rate stop only when he asks to stop a whole kind ("stop suggesting routines"). Never remark on what he `
+    + `turned down ("I won't remind you about that", "as you asked, I'm holding off"): that remark is noise. Just leave it.\n`;
 }
 
 /**

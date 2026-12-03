@@ -48,15 +48,18 @@ def _clean(text, cap=MAX_TEXT):
 
 
 class Comments:
-    COLS = ('id', 'ts', 'section', 'title', 'text', 'hint', 'via', 'rating', 'rated_ts', 'note')
+    COLS = ('id', 'ts', 'section', 'title', 'text', 'hint', 'via', 'rating', 'rated_ts', 'note', 'ref')
 
-    def __init__(self, db_path):
-        self.db_path = db_path
+    def __init__(self, db_path, on_rate=None):
+        """on_rate(comment, rating): what else a rating means (a declined routine idea isn't offered again)."""
+        self.db_path = db_path; self.on_rate = on_rate
         with self._db() as db:
             db.execute('''CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY, ts REAL NOT NULL, section TEXT NOT NULL,
                 title TEXT, text TEXT, hint TEXT, via TEXT, rating TEXT, rated_ts REAL, note TEXT)''')
             db.execute('CREATE INDEX IF NOT EXISTS comments_section ON comments(section, rated_ts)')
             db.execute('CREATE TABLE IF NOT EXISTS comment_mutes(section TEXT PRIMARY KEY, ts REAL NOT NULL)')
+            if 'ref' not in [r[1] for r in db.execute('PRAGMA table_info(comments)')]:
+                db.execute('ALTER TABLE comments ADD COLUMN ref TEXT')            # 0.15: what the comment was about
             db.commit()
 
     def _db(self): return closing(sqlite3.connect(self.db_path, timeout=10))
@@ -66,13 +69,14 @@ class Comments:
             return [dict(zip(self.COLS, r)) for r in db.execute(f'SELECT {",".join(self.COLS)} FROM comments ' + sql, args)]
 
     # ---------- writing ----------
-    def log(self, section, title, text, hint='', via='bubble', now=None):
-        """A comment JARVIS made. via: 'app' (said by the JARVIS app) or 'bubble' (its own pop-up). -> id."""
+    def log(self, section, title, text, hint='', via='bubble', now=None, ref=''):
+        """A comment JARVIS made. via: 'app' (said by the JARVIS app) or 'bubble' (its own pop-up). ref: the thing it's
+        about (a routine idea's key, a suggestion's key), so a 'no' can apply to that one thing. -> id."""
         section = _clean(section, 40).upper(); title = _clean(title, 200); text = _clean(text)
         if not section or not (title or text): return None
         with self._db() as db:
-            cur = db.execute('INSERT INTO comments(ts,section,title,text,hint,via) VALUES(?,?,?,?,?,?)',
-                             (now or time.time(), section, title, text, _clean(hint, 300), 'app' if via == 'app' else 'bubble'))
+            cur = db.execute('INSERT INTO comments(ts,section,title,text,hint,via,ref) VALUES(?,?,?,?,?,?,?)',
+                             (now or time.time(), section, title, text, _clean(hint, 300), 'app' if via == 'app' else 'bubble', _clean(ref, 300)))
             db.execute('DELETE FROM comments WHERE id NOT IN (SELECT id FROM comments ORDER BY id DESC LIMIT ?)', (KEEP,))
             db.commit(); return cur.lastrowid
 
@@ -95,6 +99,9 @@ class Comments:
             if r == 'stop': db.execute('INSERT OR REPLACE INTO comment_mutes(section, ts) VALUES(?,?)', (c['section'], now))
             elif r == 'helpful': db.execute('DELETE FROM comment_mutes WHERE section=?', (c['section'],))
             db.commit()
+        if self.on_rate:
+            try: self.on_rate(c, r)
+            except Exception: pass
         return {'ok': True, 'id': c['id'], 'section': c['section'], 'rating': r}
 
     def unmute(self, section):

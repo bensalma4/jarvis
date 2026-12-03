@@ -372,6 +372,12 @@ with tempfile.TemporaryDirectory() as d:
     app.offer('Open Excel?', 'excel.exe'); assert len(app.mcp.notes.items) == n_before, 'held back after "not now"'
     app.toast('REMINDER', 'Reminder', 'Stretch', []); assert app.mcp.notes.items[-1]['text'] == 'Stretch', 'reminders always come'
     app.comments_window(); r.update(); assert 'comments' in app._windows and app._windows['comments'].winfo_exists()
+    # "not relevant" by voice to one routine idea: that idea is dismissed (it won't come back), not the whole kind
+    idea = app.comments.log('NEW ROUTINE IDEA', 'Make this automatic?', 'Open NinjaTrader at 9:30?', ref='time:weekdays:ninjatrader.exe', via='app')
+    app.bridge_rate = app.comments.rate('not_useful', idea); r.update(); app.pump_ui(); r.update()
+    assert app.routines.proposal_state('time:weekdays:ninjatrader.exe') == 'dismissed'
+    assert app.routines.proposal_state('time-app:weekdays:ninjatrader.exe') == 'dismissed'
+    assert app.comments.allow('NEW ROUTINE IDEA')[0], 'the kind stays on'
     assert app.app_command('open', {'window': 'comments'})
     # linked = one face: the orb stays away; app commands open core windows
     app.watch_link(); assert app.was_linked and app.orb.hidden_until == float('inf') and not app.orb.visible

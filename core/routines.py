@@ -97,6 +97,15 @@ class Routines:
         with self._db() as db:
             db.execute('INSERT OR REPLACE INTO routine_proposals VALUES (?,?,?)', (key, state, datetime.now().isoformat())); db.commit()
 
+    def dismiss(self, key):
+        """Ben said no to this idea. A time idea is a group of apps, and the group shifts as habits do (a new key for
+        nearly the same idea), so each of its apps is declined for those days too: it never comes back in a new group."""
+        self.set_proposal(key, 'dismissed')
+        if key.startswith('time:'):
+            _, days, apps = key.split(':', 2)
+            for a in apps.split('+'):
+                if a: self.set_proposal(f'time-app:{days}:{a}', 'dismissed')
+
     def proposals(self, learned, can_open):
         """New routine ideas from learned habits. can_open(app) -> bool (path known).
 
@@ -108,7 +117,8 @@ class Routines:
         # time habits -> grouped time routines
         for weekend in (False, True):
             days = 'weekends' if weekend else 'weekdays'
-            habits = sorted((m, a, n) for a, m, n, w in learned.get('routines', []) if w == weekend and can_open(a) and (a, days) not in covered_time)
+            habits = sorted((m, a, n) for a, m, n, w in learned.get('routines', []) if w == weekend and can_open(a) and (a, days) not in covered_time
+                            and not self.proposal_state(f'time-app:{days}:{a}'))
             groups = []
             for m, a, n in habits:
                 if groups and m - groups[-1][-1][0] <= GROUP: groups[-1].append((m, a, n))

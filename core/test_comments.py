@@ -95,4 +95,12 @@ c.rate('stop', c.log('REMINDER', 'Reminder', 'Stretch', now=T), now=T)
 assert c.allow('REMINDER', now=T + 10)[0], 'reminders he set always come'
 c.rate('stop', c.log('PC HEALTH', 'Memory', 'x', now=T), now=T)
 assert 'PC HEALTH' in C.Comments(db).muted(), 'remembered across restarts'
+# a 'no' to one thing: the comment carries what it was about, and the owner hears about the rating
+seen = []
+c2 = C.Comments(db, on_rate=lambda com, r: seen.append((com['section'], com['ref'], r)))
+i = c2.log('NEW ROUTINE IDEA', 'Make this automatic?', 'Open NinjaTrader at 9:30?', ref='time:weekdays:ninjatrader.exe', now=T)
+assert c2.get(i)['ref'] == 'time:weekdays:ninjatrader.exe'
+c2.rate('not_useful', i, now=T + 1)
+assert seen == [('NEW ROUTINE IDEA', 'time:weekdays:ninjatrader.exe', 'not_useful')], seen
+assert c2.allow('NEW ROUTINE IDEA', now=T + 2)[0], 'one "not relevant" turns off that one idea, not the kind'
 print('comments tests: passed')

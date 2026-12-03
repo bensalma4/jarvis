@@ -59,4 +59,24 @@ class TestRoutines(unittest.TestCase):
         keys2 = [p['key'] for p in self.r.proposals(learned, can_open)]
         self.assertNotIn(morning['key'], keys2); self.assertNotIn('time:weekends:game.exe', keys2); self.assertIn('time:weekdays:code.exe', keys2)
 
+    def test_declined_idea_stays_declined_when_the_group_shifts(self):
+        # Declined "Chrome + NinjaTrader on weekdays"; later habits group NinjaTrader with Excel (a new key): it
+        # mustn't come back with NinjaTrader in it, and an unrelated idea still comes.
+        can_open = lambda a: True
+        learned = {'routines': [('chrome.exe', 575, 5, False), ('ninjatrader.exe', 582, 4, False), ('code.exe', 840, 6, False)], 'sequences': [], 'lapses': []}
+        first = next(p for p in self.r.proposals(learned, can_open) if 'ninjatrader' in p['key'])
+        self.r.dismiss(first['key'])
+        later = {'routines': [('ninjatrader.exe', 580, 6, False), ('excel.exe', 585, 5, False), ('code.exe', 840, 6, False)], 'sequences': [], 'lapses': []}
+        props = self.r.proposals(later, can_open)
+        self.assertFalse(any('ninjatrader' in p['key'] for p in props), [p['key'] for p in props])
+        self.assertTrue(any(p['key'] == 'time:weekdays:excel.exe' for p in props), 'Excel alone may still be offered')
+        self.assertTrue(any('code.exe' in p['key'] for p in props))
+        # weekends are a different habit: not covered by a weekday decline
+        wk = {'routines': [('ninjatrader.exe', 600, 4, True)], 'sequences': [], 'lapses': []}
+        self.assertTrue(any(p['key'] == 'time:weekends:ninjatrader.exe' for p in self.r.proposals(wk, can_open)))
+        # an after-app idea: its own key, dismissed exactly
+        seq = {'routines': [], 'sequences': [('chrome.exe', 'tradingview.exe', 4, 5)], 'lapses': []}
+        k = self.r.proposals(seq, can_open)[0]['key']; self.r.dismiss(k)
+        self.assertEqual(self.r.proposals(seq, can_open), [])
+
 if __name__ == '__main__': unittest.main()

@@ -338,7 +338,7 @@ class App:
         self.index=actions.AppIndex(db); self.executor=actions.Executor(self.index,db); self.routines=routines.Routines(db)
         self.jobs=files.Jobs(db,DATA)
         self.memory=memmod.Memory(db); self.engine=None; self.ctx=None
-        self.comments=comments.Comments(db)
+        self.comments=comments.Comments(db,on_rate=lambda c,r:self.ui_queue.put(lambda:self.comment_rated(c,r)))
         self.learning=False; self.learn_check=-1e9; self.learn_retry=0.0; self.learn_news=None; self.learn_asked=False
         self.learned_paths=set(self.index.learned()); self.startup_pending=True; self.proposal_snooze={}; self.proposal_time=-1e9   # private browser windows; manual private mode (monotonic deadline)
         self.learned={'routines':[],'sequences':[],'lapses':[]}; self.learn_time=-1e9; self.last_offer=-1e9; self.current_key=None; self.focus_since=None; self.was_idle=False
@@ -755,7 +755,7 @@ class App:
             ok,why=self.comments.allow('SUGGESTION')
             if not ok: log.info('Held back (%s): suggestion',why); return
         hint=f'If Ben agrees, open {app} for him.' if app else ''
-        cid=None if demo else self.comments.log('SUGGESTION','',msg,hint,via='app' if self.linked() else 'bubble')
+        cid=None if demo else self.comments.log('SUGGESTION','',msg,hint,via='app' if self.linked() else 'bubble',ref=getattr(self,'current_key',None) or '')
         if not demo and self.linked():
             self.mcp.notes.add('SUGGESTION',None,msg,hint,comment=cid); return
         if self.orb:
@@ -891,10 +891,11 @@ class App:
             self.routines.save(p['routine']); self.routines.set_proposal(p['key'],'created'); self.dismiss_popup()
             self.insight.config(text=f'Routine created: {desc}. JARVIS will run it by itself. Manage it in Routines.')
         def later(): self.proposal_snooze[p['key']]=time.monotonic()+24*3600; self.dismiss_popup()
-        def never(): self.routines.set_proposal(p['key'],'dismissed'); self.dismiss_popup()
+        def never(): self.routines.dismiss(p['key']); self.dismiss_popup()
         if self.linked(): self.proposal_snooze[p['key']]=time.monotonic()+7*24*3600     # said once by voice; ask again in a week
         self.toast('NEW ROUTINE IDEA','Make this automatic?',f"{p['why']} Routine: {desc}.",[('Create routine',create,True),('Not now',later,False),('Never',never,False)],
-                   hint='If Ben agrees, call the JARVIS tool create_routine with: '+json.dumps(p['routine']))
+                   hint='If Ben agrees, call the JARVIS tool create_routine with: '+json.dumps(p['routine'])+'. If he says it isn\'t relevant, rate this comment not_useful: this idea won\'t come again.',
+                   ref=p['key'])
         return True
 
     def routines_window(self):
@@ -1456,14 +1457,22 @@ class App:
     SPOKEN={'PC HEALTH','REMINDER','SUGGESTION','ROUTINE','NEW ROUTINE IDEA'}
     def linked(self):
         return bool(self.mcp and self.mcp.linked())
-    def toast(self,section,title,msg,buttons,hint=''):
+    def comment_rated(self,c,rating):
+        """Ben's answer to one thing JARVIS said (by voice or in Comments): 'not relevant' to a routine idea or a
+        suggestion means that one isn't offered again."""
+        ref=c.get('ref') or ''
+        if rating not in ('not_useful','stop') or not ref: return
+        if c['section']=='NEW ROUTINE IDEA': self.routines.dismiss(ref); log.info('Routine idea declined: %s',ref)
+        elif c['section']=='SUGGESTION': self.store.feedback(ref,False,now_utc()); log.info('Suggestion declined: %s',ref)
+
+    def toast(self,section,title,msg,buttons,hint='',ref=''):
         """Small top-most notification. buttons: [(text, command, primary)].
         When the JARVIS app is linked, everyday notes are handed to it to say (hint tells it what it may offer)."""
         cid=None
         if section in self.SPOKEN:
             ok,why=self.comments.allow(section)
             if not ok: log.info('Held back (%s): %s – %s',why,section,title); return
-            cid=self.comments.log(section,title,msg,hint,via='app' if self.linked() else 'bubble')
+            cid=self.comments.log(section,title,msg,hint,via='app' if self.linked() else 'bubble',ref=ref)
         if section in self.SPOKEN and self.linked():
             self.mcp.notes.add(section,title,msg,hint,comment=cid); log.info('Note for the app: %s – %s',section,title); return
         self.dismiss_popup()
