@@ -192,7 +192,7 @@ async function defaultManager() {
 // bridge, stays the same whatever is connected. ask: the input bubble (the chat input); keys typed there go
 // straight to the secret store and never into the conversation.
 const clipText = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
-export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, skipAllow = () => false, trusted = () => false, openUrl = () => {}, userName = 'the user', keyStore = 'secret store', checkCall }) {
+export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, skipAllow = () => false, trusted = () => false, selfGated = () => false, openUrl = () => {}, userName = 'the user', keyStore = 'secret store', checkCall }) {
   const confirm = async (question, ctx, always = false) => {
     if (!always && skipAllow()) return true;
     return isYes(await ask({ placeholder: question, choices: ['Allow', "Don't allow"], ...(always ? { always: true } : {}) }, ctx?.signal));
@@ -278,8 +278,9 @@ export function createMcpTools({ mcp, ask, isYes, allowActions = () => true, ski
         const t = await mcp.tool(server, tool);
         const v = checkCall({ name: tool, annotations: t.annotations });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason}`);
-        // Always allow covers a connection's ordinary tools; the ones that delete, send or pay (v.always) still ask.
-        if (v.level !== 'safe' && !(trusted(server) && !v.always) && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
+        // Always allow covers a connection's ordinary tools; the ones that delete, send or pay (v.always) still ask –
+        // unless the server itself asks the user before acting (selfGated: JARVIS's own Allow), so it's asked once.
+        if (v.level !== 'safe' && !(trusted(server) && (!v.always || selfGated(server, tool))) && !(await confirm(`${server}: ${tool} ${clipText(JSON.stringify(parsed), 160)}`, ctx, v.always))) throw new Error(`${userName} said no, so ${tool} wasn't run.`);
         return t.execute(parsed, ctx);
       },
     },

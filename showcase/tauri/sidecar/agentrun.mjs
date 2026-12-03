@@ -15,6 +15,7 @@ import { leanTools } from './lean.mjs';
 import { agentSystem, checkFinish, toolsFor } from './agents.mjs';
 import { createMcpTools } from './mcp.mjs';
 import { checkMcpCall } from './safety.mjs';
+import { selfGated } from './jarvis.mjs';
 
 // stdout isn't the app's protocol here, but the sidecar only reads stderr from this process.
 console.log = console.info = (...a) => console.error(...a);
@@ -83,7 +84,7 @@ function connectionTools(a, ask) {
       return { annotations: t?.annotations ?? null, execute: (args, ctx) => ipc({ op: 'call', server, tool, args }, ctx?.signal) };
     },
   };
-  return createMcpTools({ mcp, ask, isYes: (v) => v === 'yes', userName: a.userName || 'The user', checkCall: checkMcpCall, trusted: (s) => trusted.has(s) })
+  return createMcpTools({ mcp, ask, isYes: (v) => v === 'yes', userName: a.userName || 'The user', checkCall: checkMcpCall, trusted: (s) => trusted.has(s), selfGated })
     .filter((t) => t.name === 'connection_tools' || t.name === 'use_connection');
 }
 

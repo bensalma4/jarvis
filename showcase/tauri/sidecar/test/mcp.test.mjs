@@ -193,6 +193,16 @@ console.log('mcp ok');
     answers = [null];
     await assert.rejects(all.use_connection.execute({ server: 'notes', tool: 'delete_note', args: '{}' }), /Ken said no/);
     assert.equal(asked.length, 1, 'a destructive tool asks even on an always-allowed connection');
+    // …unless the server asks the user itself before acting (JARVIS's own Allow): then it's asked once, there.
+    asked.length = 0;
+    const once = Object.fromEntries(createMcpTools({ mcp: m, ask, isYes, skipAllow: () => false, trusted: () => true, selfGated: (sv, t) => sv === 'notes' && t === 'delete_note', userName: 'Ken', checkCall: checkMcpCall }).map((t) => [t.name, t]));
+    assert.equal(await once.use_connection.execute({ server: 'notes', tool: 'delete_note', args: '{}' }), 'ran delete_note {}');
+    assert.equal(asked.length, 0, 'self-asking server: the app does not ask again');
+    // not trusted: the app still asks, even for a self-asking server
+    const untrusted = Object.fromEntries(createMcpTools({ mcp: m, ask, isYes, skipAllow: () => false, trusted: () => false, selfGated: () => true, userName: 'Ken', checkCall: checkMcpCall }).map((t) => [t.name, t]));
+    answers = [null];
+    await assert.rejects(untrusted.use_connection.execute({ server: 'notes', tool: 'delete_note', args: '{}' }), /Ken said no/);
+    assert.equal(asked.length, 1);
   }
 
   // Removing asks (skippable), then deletes.

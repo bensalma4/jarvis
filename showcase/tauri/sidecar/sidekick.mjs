@@ -63,7 +63,7 @@ import { detailsText, explain } from './errors.mjs';
 import { aboutRoamies } from './about.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
-import { createJarvisLink, noteMessage as jarvisNotes, promptLine as jarvisPromptLine } from './jarvis.mjs';
+import { createJarvisLink, noteMessage as jarvisNotes, promptLine as jarvisPromptLine, selfGated as jarvisSelfGated } from './jarvis.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, skillIndex } from './skills.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { lookLine, lookSeen } from './looknote.mjs';
@@ -706,7 +706,7 @@ const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
 tools.push(...createMcpTools({
   mcp, ask, isYes, userName, checkCall: checkMcpCall, openUrl: (u) => openUrl(u),
   allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow,
-  trusted: (server) => !!config.mcpTrustAll || config.mcpTrust?.[server] === 'always',
+  trusted: (server) => !!config.mcpTrustAll || config.mcpTrust?.[server] === 'always', selfGated: jarvisSelfGated,
   keyStore: MAC ? 'Keychain' : LINUX ? 'keyring' : 'Windows key store',
 }));
 // Linux: the desktop in one round trip, instead of list_windows plus a few window_control calls.

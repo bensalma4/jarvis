@@ -119,4 +119,6 @@ link5.start(); await timers5.shift()(); assert.equal(link5.quiet(), true); asser
 busyNow = false; await timers5.shift()(); assert.equal(link5.quiet(), false);
 busyNow = true; await timers5.shift()(); fs.rmSync(file); await timers5.shift()(); assert.equal(link5.quiet(), false, 'unlinked: not busy');
 link5.stop();
+assert.equal(J.selfGated('jarvis', 'close_app'), true); assert.equal(J.selfGated('jarvis', 'get_now'), false);
+assert.equal(J.selfGated('notes', 'close_app'), false);
 console.log('jarvis link ok');

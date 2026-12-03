@@ -11,6 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const NAME = 'jarvis';
+/** JARVIS tools that JARVIS itself asks Ben about (its own Allow, showing exactly what will happen) before doing
+ *  anything: the app doesn't ask again, so a yes is given once. */
+export const SELF_ASKS = ['plan_files', 'create_routine', 'lower_priority', 'close_app'];
+export const selfGated = (server, tool) => server === NAME && SELF_ASKS.includes(tool);
 export const POLL_MS = 4000;          // linked: how often to ask for notes (localhost, tiny)
 export const IDLE_MS = 15000;         // JARVIS not running: how often to look again
 export const FRESH_MS = 120000;       // on (re)connect, only notes this recent are said; older ones are skipped
