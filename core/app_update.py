@@ -24,18 +24,21 @@ def _get(url, accept='application/vnd.github+json'):
 
 
 def latest(repo=REPO, fetch=None):
-    """Newest published release that has a Windows installer, or None."""
+    """Newest published release (by its publish date: GitHub's list isn't in date order) that has a Windows installer,
+    or None."""
     fetch = fetch or (lambda url: json.loads(_get(url).read()))
+    best = None
     for r in fetch(API.format(repo=repo)):
-        if r.get('draft'): continue
+        if r.get('draft') or not r.get('published_at'): continue
         a = next((a for a in r.get('assets', []) if ASSET.match(a.get('name', ''))), None)
         if not a: continue
+        when = datetime.fromisoformat(r['published_at'].replace('Z', '+00:00'))
+        if best and when <= best['published']: continue
         digest = a.get('digest') or ''
-        return {'tag': r['tag_name'], 'title': r.get('name') or r['tag_name'], 'page': r.get('html_url', ''),
-                'published': datetime.fromisoformat(r['published_at'].replace('Z', '+00:00')),
-                'name': a['name'], 'size': int(a['size']), 'url': a['browser_download_url'],
+        best = {'tag': r['tag_name'], 'title': r.get('name') or r['tag_name'], 'page': r.get('html_url', ''),
+                'published': when, 'name': a['name'], 'size': int(a['size']), 'url': a['browser_download_url'],
                 'sha256': digest.split(':', 1)[1].lower() if digest.startswith('sha256:') else None}
-    return None
+    return best
 
 
 def install_dirs(env=os.environ):

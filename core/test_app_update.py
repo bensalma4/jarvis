@@ -25,6 +25,16 @@ class TestAppUpdate(unittest.TestCase):
         self.assertEqual(r['published'], datetime(2026, 12, 1, 19, 52, 48, tzinfo=timezone.utc))
         self.assertIsNone(U.latest(fetch=lambda url: releases()[:2]))
 
+    def test_latest_is_by_date_not_list_order(self):
+        # GitHub's list isn't in date order (build-10 came after build-9 and build-8 in it): the newest by date wins.
+        def rel(n, when):
+            return {'tag_name': f'jarvis-build-{n}', 'draft': False, 'published_at': when,
+                    'assets': [{'name': 'JARVIS_0.2.0_x64-setup.exe', 'size': 1, 'browser_download_url': f'https://github.com/x/{n}'}]}
+        lst = [rel(9, '2026-12-03T04:49:00Z'), rel(8, '2026-12-03T03:55:00Z'), rel(10, '2026-12-03T07:20:00Z'), rel(7, '2026-12-02T14:00:00Z')]
+        self.assertEqual(U.latest(fetch=lambda url: lst)['tag'], 'jarvis-build-10')
+        lst.append({'tag_name': 'jarvis-build-11', 'draft': False, 'published_at': None, 'assets': lst[0]['assets']})  # not published
+        self.assertEqual(U.latest(fetch=lambda url: lst)['tag'], 'jarvis-build-10')
+
     def test_installed_and_newer(self):
         rel = U.latest(fetch=lambda url: releases()); t = rel['published']
         with tempfile.TemporaryDirectory() as d:
