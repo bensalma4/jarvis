@@ -163,8 +163,6 @@ const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'a
 const RESTS = [['side', 'At the side'], ['cursor', 'By the cursor']];
 const restNow = () => (RESTS.some(([s]) => s === config.restAt) ? config.restAt : 'side');
 const restUi = () => ui({ kind: 'rest', at: restNow(), glow: config.edgeGlow !== false });
-// Once: Auto size with the side rest (Ben asked for both; any other size stays a choice in Appearance).
-if (config.jarvisPlace !== 1) { config.jarvisPlace = 1; config.size = 'auto'; saveConfig(); }
 // What the sidekick looks like: the goo blob, JARVIS (a globe of light with a HUD reticle at cursor size) or
 // one of four characters, each with its own Fish Audio voice. Roamie's used to be JARVIS's, saved in every
 // config as fishVoice, so the voice comes from the look and that setting is no longer read. (With Gemini as the
@@ -228,6 +226,9 @@ let routed = null, defaultPick = null;
 let turnWords = ''; // what they said this turn, verbatim: attached to every handoff (route, agents)
 const savedConfig = () => ({ ...config, ...userDefault(config, routed, defaultPick) });
 const saveConfig = () => writeJson(CONFIG_PATH, savedConfig(), { backup: true });
+// Once (Ben's build): Auto size with the side rest (he asked for both; any other size stays a choice in Appearance).
+// After the saved settings are read and saveConfig exists: earlier, `config` isn't defined yet and the sidecar can't start.
+if (config.jarvisPlace !== 1) { config.jarvisPlace = 1; config.size = 'auto'; saveConfig(); }
 
 // ---------- spoken replies (Fish Audio, Gemini or VoiceStudio) ----------
 // The key is the user's own: in the Keychain (macOS), DPAPI-encrypted (Windows) or the desktop's keyring (Linux),
