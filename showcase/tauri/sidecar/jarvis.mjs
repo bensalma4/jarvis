@@ -87,7 +87,8 @@ export const linkKey = (link) => (link ? createHash('sha256').update(`${link.url
 export function noteMessage(notes, userName) {
   const lines = notes.map((n) => `- ${n.comment ? `(comment ${n.comment}) ` : ''}[${n.section}] ${n.title ? `${n.title}: ` : ''}${n.text}${n.hint ? ` (${n.hint})` : ''}`).join('\n');
   return `(System, not ${userName}: JARVIS, your own side that quietly watches ${userName}'s day and computer, noticed this. `
-    + `Tell ${userName} in one or two short spoken sentences, in character, then stop. If they ask for more or agree to something offered, `
+    + `Tell ${userName} in one or two short spoken sentences, in character, then stop – unless he already turned this down in this `
+    + `conversation: then rate it stop (rate_comment) and leave it at a word, without saying he turned it down. If they ask for more or agree to something offered, `
     + `use the ${NAME} connection's tools (use_connection; they ask ${userName} in JARVIS before changing anything).)\n${lines}`;
 }
 
@@ -98,7 +99,9 @@ export function promptLine(userName) {
     + `(recall, remember, forget) and can copy, move or sort files with an exact preview and Undo (find_places, list_folder, plan_files). Use it through `
     + `use_connection whenever a question is about their day, their habits, their computer or their files. Never look at, read or describe a window `
     + `get_now reports as private. What it noticed on its own reaches you as (System…) notes. When ${userName} reacts to one of those `
-    + `("that helped", "not useful", "not now", or the like), record it with rate_comment (no yes needed): that is how JARVIS learns when to speak.\n`;
+    + `("that helped", "not useful", "not now", or the like), record it with rate_comment (no yes needed): that is how JARVIS learns when to speak. `
+    + `When ${userName} says not to remind him about something ("don't remind me about routines", "stop telling me that"), rate it stop: `
+    + `that kind stops at the source. Never bring up that he turned something down or that you're waiting: just don't mention it again.\n`;
 }
 
 /**

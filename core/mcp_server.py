@@ -32,11 +32,12 @@ Anything that changes something is shown to Ben in JARVIS with Allow/Deny and wa
 EXTRA_TOOLS = [{'name': 'file_job_status', 'description': 'Progress of a file job started with plan_files (after Ben allowed it).',
                 'input_schema': {'type': 'object', 'properties': {'job': {'type': 'string'}}, 'required': ['job']}},
                {'name': 'rate_comment', 'description': 'Record what Ben thought of something JARVIS said on its own (a note that '
-                'reached you as "(comment N) [...]"). Call it when he reacts: "that helped" -> helpful, "not useful" / '
-                '"don\'t tell me that" -> not_useful, "not now" / "later" -> not_now. JARVIS learns from it when to speak. '
+                'reached you as "(comment N) [...]"). Call it when he reacts: "that helped" -> helpful, "not useful" -> '
+                'not_useful, "not now" / "later" -> not_now, "don\'t remind me about this" / "stop telling me" -> stop (that '
+                'kind of comment is then off at the source until he turns it back on). JARVIS learns from it when to speak. '
                 'Leave out comment to rate the latest one. No Allow needed: it only records his answer.',
                 'input_schema': {'type': 'object', 'properties': {
-                    'rating': {'type': 'string', 'enum': ['helpful', 'not_useful', 'not_now']},
+                    'rating': {'type': 'string', 'enum': ['helpful', 'not_useful', 'not_now', 'stop']},
                     'comment': {'type': 'integer', 'description': 'The comment number; leave out for the latest.'},
                     'note': {'type': 'string', 'description': 'Why, in a few words, if Ben said (optional).'}}, 'required': ['rating']}}]
 DESCRIBE = {

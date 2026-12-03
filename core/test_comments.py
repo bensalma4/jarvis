@@ -75,4 +75,24 @@ c.clear()
 for k in range(C.KEEP + 30): c.log('SUGGESTION', 't', str(k), now=T + k)
 assert len(c.items(limit=10_000)) == C.KEEP
 assert C.kind_label('PC HEALTH') == 'PC Health' and C.kind_label('NEW ROUTINE IDEA') == 'New routine idea'
+# "stop" ("don't remind me about this"): that kind is off until Ben turns it back on (or finds one helpful)
+c.clear()
+for w in ('stop', "don't remind me", 'dont remind me', 'never', 'mute', 'Stop'):
+    assert C.rating_of(w) == 'stop', w
+idea = c.log('NEW ROUTINE IDEA', 'Make this automatic?', 'Open NinjaTrader at 9:30?', now=T)
+r = c.rate('stop', idea, now=T + 5); assert r['ok'] and r['rating'] == 'stop', r
+for later in (T + 60, T + 3 * 24 * 3600, T + 400 * 24 * 3600):                       # not a pause: off for good
+    ok, why = c.allow('NEW ROUTINE IDEA', now=later); assert not ok and 'asked not to' in why, (later, why)
+assert c.allow('SUGGESTION', now=T + 60)[0], 'other kinds go on'
+assert c.muted() == ['NEW ROUTINE IDEA']
+assert c.unmute('NEW ROUTINE IDEA') and c.allow('NEW ROUTINE IDEA', now=T + 100)[0] and c.muted() == []
+assert not c.unmute('NEW ROUTINE IDEA'), 'nothing to unmute'
+c.rate('stop', c.log('ROUTINE', 'Morning', 'Opened NinjaTrader.', now=T), now=T)
+assert not c.allow('ROUTINE', now=T + 10)[0]
+c.rate('helpful', c.log('ROUTINE', 'Morning', 'Opened the journal.', now=T + 20), now=T + 21)    # rated one helpful (in the window)
+assert c.allow('ROUTINE', now=T + 30)[0], 'a helpful one turns the kind back on'
+c.rate('stop', c.log('REMINDER', 'Reminder', 'Stretch', now=T), now=T)
+assert c.allow('REMINDER', now=T + 10)[0], 'reminders he set always come'
+c.rate('stop', c.log('PC HEALTH', 'Memory', 'x', now=T), now=T)
+assert 'PC HEALTH' in C.Comments(db).muted(), 'remembered across restarts'
 print('comments tests: passed')

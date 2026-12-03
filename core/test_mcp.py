@@ -109,6 +109,11 @@ class TestMcp(unittest.TestCase):
         out, err = self.bridge.call('rate_comment', {'rating': 'meh'}); self.assertTrue(err)
         self.assertEqual(self.asked, [], 'no Allow asked: it only records his answer')
         self.assertEqual(self.comments.get(a)['note'], 'I clean it myself')
+        # "don't remind me about routines": stop turns that kind off at the source
+        idea = self.comments.log('NEW ROUTINE IDEA', 'Make this automatic?', 'Open NinjaTrader at 9:30?', via='app')
+        out, err = self.bridge.call('rate_comment', {'rating': 'stop', 'comment': idea}); self.assertFalse(err)
+        self.assertFalse(self.comments.allow('NEW ROUTINE IDEA')[0]); self.assertIn('NEW ROUTINE IDEA', self.comments.muted())
+        self.assertIn('stop', next(t for t in M.catalog() if t['name'] == 'rate_comment')['inputSchema']['properties']['rating']['enum'])
 
     def test_notes_and_link(self):
         n = self.server.notes; self.assertFalse(self.server.linked())

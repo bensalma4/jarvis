@@ -3,6 +3,8 @@
 Every proactive comment is logged with what triggered it. Ben rates it – by voice through the JARVIS app ("that
 helped", "not useful", "not now") or in the Comments window – and JARVIS learns from that when to speak:
 - 'not now'     quiets that kind of comment for NOT_NOW_HOURS.
+- 'stop'        "don't remind me about this": that kind is off until Ben turns it back on (Comments → Turn back on)
+                or rates one of them helpful. His explicit word, kept, not a guess.
 - 'not_useful'  if a kind is mostly not useful lately (at least MIN_RATINGS ratings, under a third helpful, among the
                 last WINDOW), it pauses for PAUSE_HOURS after the last "not useful" – then tries again. Learning,
                 never a fixed rule: helpful ratings bring a kind back.
@@ -11,11 +13,13 @@ Reminders always come: Ben asked for them.
 import sqlite3, time, re
 from contextlib import closing
 
-RATINGS = ('helpful', 'not_useful', 'not_now')
+RATINGS = ('helpful', 'not_useful', 'not_now', 'stop')
 ALIASES = {'helpful': 'helpful', 'useful': 'helpful', 'good': 'helpful', 'yes': 'helpful', 'helped': 'helpful',
            'not_useful': 'not_useful', 'not useful': 'not_useful', 'useless': 'not_useful', 'unhelpful': 'not_useful',
            'not helpful': 'not_useful', 'no': 'not_useful', 'irrelevant': 'not_useful',
-           'not_now': 'not_now', 'not now': 'not_now', 'later': 'not_now', 'busy': 'not_now'}
+           'not_now': 'not_now', 'not now': 'not_now', 'later': 'not_now', 'busy': 'not_now',
+           'stop': 'stop', 'never': 'stop', 'mute': 'stop', 'enough': 'stop', 'stop it': 'stop', 'off': 'stop',
+           "don't remind me": 'stop', 'dont remind me': 'stop', "don't tell me": 'stop', 'dont tell me': 'stop'}
 ALWAYS = ('REMINDER',)             # asked for by Ben: never held back
 NOT_NOW_HOURS = 2
 PAUSE_HOURS = 24
@@ -52,6 +56,7 @@ class Comments:
             db.execute('''CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY, ts REAL NOT NULL, section TEXT NOT NULL,
                 title TEXT, text TEXT, hint TEXT, via TEXT, rating TEXT, rated_ts REAL, note TEXT)''')
             db.execute('CREATE INDEX IF NOT EXISTS comments_section ON comments(section, rated_ts)')
+            db.execute('CREATE TABLE IF NOT EXISTS comment_mutes(section TEXT PRIMARY KEY, ts REAL NOT NULL)')
             db.commit()
 
     def _db(self): return closing(sqlite3.connect(self.db_path, timeout=10))
@@ -86,11 +91,24 @@ class Comments:
             c = self.get(cid)
             if not c: return {'error': f'No comment {cid}.'}
         with self._db() as db:
-            db.execute('UPDATE comments SET rating=?, rated_ts=?, note=? WHERE id=?', (r, now, _clean(note, 300), c['id'])); db.commit()
+            db.execute('UPDATE comments SET rating=?, rated_ts=?, note=? WHERE id=?', (r, now, _clean(note, 300), c['id']))
+            if r == 'stop': db.execute('INSERT OR REPLACE INTO comment_mutes(section, ts) VALUES(?,?)', (c['section'], now))
+            elif r == 'helpful': db.execute('DELETE FROM comment_mutes WHERE section=?', (c['section'],))
+            db.commit()
         return {'ok': True, 'id': c['id'], 'section': c['section'], 'rating': r}
 
+    def unmute(self, section):
+        """Turn a kind Ben switched off back on. -> whether it was off."""
+        with self._db() as db:
+            n = db.execute('DELETE FROM comment_mutes WHERE section=?', (_clean(section, 40).upper(),)).rowcount; db.commit()
+        return n > 0
+
+    def muted(self):
+        with self._db() as db:
+            return [r[0] for r in db.execute('SELECT section FROM comment_mutes ORDER BY section')]
+
     def clear(self):
-        with self._db() as db: db.execute('DELETE FROM comments'); db.commit()
+        with self._db() as db: db.execute('DELETE FROM comments'); db.execute('DELETE FROM comment_mutes'); db.commit()
 
     # ---------- reading ----------
     def get(self, cid):
@@ -116,6 +134,7 @@ class Comments:
         """May JARVIS make this kind of comment now? -> (ok, reason)."""
         section = _clean(section, 40).upper(); now = now or time.time()
         if section in ALWAYS: return True, ''
+        if section in self.muted(): return False, 'off: you asked not to hear these (Turn back on)'
         rated = self._rows('WHERE section=? AND rating IS NOT NULL ORDER BY rated_ts DESC LIMIT ?', (section, WINDOW))
         not_now = [c['rated_ts'] for c in rated if c['rating'] == 'not_now']
         if not_now and now - max(not_now) < NOT_NOW_HOURS * 3600:

@@ -1067,7 +1067,7 @@ class App:
         foot=ttk.Frame(f); foot.pack(fill='x',side='bottom',pady=(10,0))
         ttk.Label(f,text='Comments',style='Heading.TLabel').pack(anchor='w')
         ttk.Label(f,text='What JARVIS said on its own. Rate them here or just tell the JARVIS app ("that helped", "not useful", "not now"). '
-                  'A kind of comment you often find not useful pauses for a day, then tries again; "not now" quiets it for 2 hours. Reminders always come.',
+                  '"Don\'t remind me" turns that kind off until you turn it back on; one you often find not useful pauses for a day; "not now" quiets it for 2 hours. Reminders always come.',
                   style='Muted.TLabel',wraplength=theme.px(p,800),justify='left').pack(anchor='w',pady=(2,8))
         summary=ttk.Label(f,text='',style='Muted.TLabel',wraplength=theme.px(p,800),justify='left'); summary.pack(anchor='w',pady=(0,6))
         tf=ttk.Frame(f); tf.pack(fill='both',expand=True)
@@ -1077,7 +1077,7 @@ class App:
         tree.tag_configure('unrated',foreground=MUTED)
         sb=ttk.Scrollbar(tf,orient='vertical',command=tree.yview); tree.configure(yscrollcommand=sb.set)
         sb.pack(side='right',fill='y'); tree.pack(side='left',fill='both',expand=True)
-        LABEL={'helpful':'Helpful','not_useful':'Not useful','not_now':'Not now',None:'—'}
+        LABEL={'helpful':'Helpful','not_useful':'Not useful','not_now':'Not now','stop':"Don't remind me",None:'—'}
         def load():
             sel=tree.selection(); tree.delete(*tree.get_children())
             for c in self.comments.items():
@@ -1098,6 +1098,11 @@ class App:
         ttk.Button(foot,text='Helpful',style='Accent.TButton',command=lambda:rate('helpful')).pack(side='left')
         ttk.Button(foot,text='Not useful',command=lambda:rate('not_useful')).pack(side='left',padx=6)
         ttk.Button(foot,text='Not now',command=lambda:rate('not_now')).pack(side='left')
+        ttk.Button(foot,text="Don't remind me",command=lambda:rate('stop')).pack(side='left',padx=6)
+        def back_on():
+            sel=tree.selection(); c=self.comments.get(int(sel[0])) if sel else None
+            if c: self.comments.unmute(c['section']); load()
+        ttk.Button(foot,text='Turn back on',command=back_on).pack(side='left')
         ttk.Button(foot,text='Close',command=p.destroy).pack(side='right')
         load()
 
