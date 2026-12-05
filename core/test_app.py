@@ -370,7 +370,7 @@ with tempfile.TemporaryDirectory() as d:
         if st['status'] != 'running': break
         _t.sleep(0.1)
     assert st['status'] == 'done' and (dest / 'FromRoamies').exists(), st
-    # Linked to the JARVIS app: everyday notes go to it instead of bubbles; approvals stay in JARVIS
+    # Linked to the JARVIS app: everyday notes go to it instead of bubbles; questions are asked there too
     app.dismiss_popup(); assert (jarvis.DATA / 'link.json').exists()
     c2 = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
     c2.request('GET', '/mcp/notes?after=0', headers={'Host': f'127.0.0.1:{port}', 'Authorization': 'Bearer ' + tok}); c2.getresponse().read(); c2.close()
@@ -385,6 +385,23 @@ with tempfile.TemporaryDirectory() as d:
     app.comments.rate('not_now', sug['comment']); n_before = len(app.mcp.notes.items)
     app.offer('Open Excel?', 'excel.exe'); assert len(app.mcp.notes.items) == n_before, 'held back after "not now"'
     app.toast('REMINDER', 'Reminder', 'Stretch', []); assert app.mcp.notes.items[-1]['text'] == 'Stretch', 'reminders always come'
+    # one face: a question from the core (Allow/Deny, Install/Later) is asked in the app, never in a core bubble
+    res = []; t = _th.Thread(target=mcp, args=('tools/call', {'name': 'close_app', 'arguments': {'app': 'notepad.exe'}}, res)); t.start()
+    for _ in range(100):
+        if app.mcp.notes.open_asks(): break
+        _t.sleep(0.03)
+    q = app.mcp.notes.open_asks(); assert len(q) == 1 and q[0]['section'] == 'ROAMIES ASKS' and q[0]['choices'] == ['Allow', 'Deny'], q
+    assert not app.popup_open(), 'no core bubble while the app is linked'
+    assert app.app_command('answer', {'id': q[0]['id'], 'yes': False}); t.join(10)
+    assert _j.loads(res[0]['result']['content'][0]['text'])['approved'] is False and not app.mcp.notes.open_asks()
+    assert not app.app_command('answer', {'id': q[0]['id'], 'yes': True}), 'answered once only'
+    rel_ = {'tag': 'jarvis-build-99', 'title': 'JARVIS build 99', 'size': 78_000_000}
+    app.watch_link(); nxt = app.update_next; app.offer_update(rel_); assert not app.popup_open()
+    q = app.mcp.notes.open_asks(); assert q[-1]['section'] == 'UPDATE' and q[-1]['choices'] == ['Install', 'Later'] and 'build 99' in q[-1]['text'], q
+    assert app.app_command('answer', {'id': q[-1]['id'], 'yes': False}); app.pump_ui(); r.update()
+    assert app.update_next > nxt + 3600, 'Later = ask again tomorrow'
+    app.was_linked = False; app.update_next = nxt                         # as before, for the link checks below
+    app.tell('JARVIS is up to date.'); assert app.mcp.notes.items[-1]['section'] == 'INFO' and app.mcp.notes.items[-1]['text'] == 'JARVIS is up to date.'
     app.comments_window(); r.update(); assert 'comments' in app._windows and app._windows['comments'].winfo_exists()
     # "not relevant" by voice to one routine idea: that idea is dismissed (it won't come back), not the whole kind
     idea = app.comments.log('NEW ROUTINE IDEA', 'Make this automatic?', 'Open NinjaTrader at 9:30?', ref='time:weekdays:ninjatrader.exe', via='app')
@@ -438,6 +455,13 @@ with tempfile.TemporaryDirectory() as d:
             r.update(); _t.sleep(0.02)
             if s.get('app_installed_tag'): break
     assert got == ['jarvis-build-3'] and s.get('app_installed_tag') == 'jarvis-build-3', (got, s.get('app_installed_tag'))
+    with patch.object(AU, 'latest', return_value=rel), patch.object(AU, 'installed_time', return_value=None):
+        app.update_tick(force=True)
+        for _ in range(50):
+            r.update(); _t.sleep(0.02)
+            if 'up to date' in app.insight.cget('text') or 'not installed' in app.insight.cget('text'): break
+    assert not app.popup_open() and 'up to date' in app.insight.cget('text'), 'the installed tag is the newest'
+    s.put('app_installed_tag', ''); app.insight.config(text='')
     with patch.object(AU, 'latest', return_value=rel), patch.object(AU, 'installed_time', return_value=None):
         app.update_tick(force=True)
         for _ in range(50):

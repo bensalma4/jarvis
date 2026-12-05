@@ -1281,6 +1281,8 @@ class App:
             log.info('The JARVIS app asked the core to quit'); self.ui_queue.put(self.exit); return True
         if name=='update':
             self.ui_queue.put(lambda:self.update_tick(force=True)); return True
+        if name=='answer':
+            return self.mcp.notes.answer(data.get('id'),bool(data.get('yes')))
         return False
 
     def watch_link(self):
@@ -1307,6 +1309,13 @@ class App:
     def mcp_approve(self,label,details,kind):
         """Called on a server thread: show Allow/Deny in JARVIS and wait for Ben (closing = deny)."""
         ev=threading.Event(); box={'ok':False}
+        if self.linked():                                     # the app is the face: Allow/Deny there, answered here
+            def got(ok): box['ok']=ok; ev.set()
+            text='\n'.join((details or [])[1:9])
+            aid=self.app_ask('ROAMIES ASKS',label,text or 'JARVIS wants to do this.',[('Allow',None,True),('Deny',None,False)],
+                             seconds=mcp_server.APPROVAL_SECONDS,on_answer=got)
+            if not ev.wait(mcp_server.APPROVAL_SECONDS): self.mcp.notes.cancel(aid)
+            return box['ok']
         def answer(ok):
             box['ok']=ok; ev.set(); self.dismiss_popup()
         def show():
@@ -1332,32 +1341,32 @@ class App:
             try:
                 rel=app_update.latest(repo); inst=app_update.installed_time()
                 if app_update.is_newer(rel,tag,inst,skipped): self.ui_queue.put(lambda:self.offer_update(rel))
-                elif force: msg='The JARVIS app is up to date.' if inst else 'The JARVIS app is not installed on this PC.'
+                elif force: msg='JARVIS is up to date.' if inst or tag else 'JARVIS is not installed on this PC, so there is nothing to update.'
             except Exception as e:
                 log.warning('Update check failed: %s',e)
                 if force: msg=f'Could not check for updates ({e}).'
             finally: self.update_busy=False
-            if msg: self.ui_queue.put(lambda:self.insight.config(text=msg))
+            if msg: self.ui_queue.put(lambda:self.tell(msg))
         threading.Thread(target=work,daemon=True,name='jarvis-update-check').start()
 
     def offer_update(self,rel):
         mb=rel['size']/1e6
         def later(): self.dismiss_popup(); self.update_next=time.monotonic()+24*3600
         def skip(): self.dismiss_popup(); self.store.put('app_skipped_tag',rel['tag'])
-        self.toast('UPDATE','A new JARVIS app is ready',f"{rel['title']} ({mb:.0f} MB). Install it now? The app closes and restarts.",
+        self.toast('UPDATE','A new JARVIS is ready',f"{rel['title']} ({mb:.0f} MB). Install it now? JARVIS closes and restarts.",
                    [('Install',lambda:self.install_update(rel),True),('Later',later,False),('Skip this one',skip,False)])
 
     def install_update(self,rel):
         """Ben clicked Install: download (verified), then run the installer."""
-        self.dismiss_popup(); self.insight.config(text='Downloading the JARVIS app update…'); shown=[0]
+        self.dismiss_popup(); self.tell(f"Downloading {rel['title']}… I'll start the installer when it's done."); shown=[0]
         def progress(got,total):
             pct=int(got*100/max(1,total))
             if pct>=shown[0]+10: shown[0]=pct; self.ui_queue.put(lambda p=pct:self.insight.config(text=f'Downloading the JARVIS app update… {p}%'))
         def work():
             try: path=app_update.download(rel,DATA/'updates',progress=progress)
             except Exception as e:
-                log.warning('Update download failed: %s',e); err=f'Update failed: {e}'
-                self.ui_queue.put(lambda:self.insight.config(text=err)); return
+                log.warning('Update download failed: %s',e); err=f'The update failed: {e}'
+                self.ui_queue.put(lambda:self.tell(err)); return
             self.ui_queue.put(lambda:self.run_installer(rel,path))
         threading.Thread(target=work,daemon=True,name='jarvis-update-download').start()
 
@@ -1366,9 +1375,9 @@ class App:
             if sys.platform=='win32': os.startfile(str(path))
             else: log.info('Installer ready at %s (not Windows: not run)',path)
         except OSError as e:
-            self.insight.config(text=f'Could not start the installer ({e}).'); return
+            self.tell(f'Could not start the installer ({e}).'); return
         self.store.put('app_installed_tag',rel['tag']); self.store.put('app_skipped_tag','')
-        self.insight.config(text=f"Installing the JARVIS app ({rel['title']}). Follow the installer window.")
+        self.tell(f"Installing {rel['title']}. Follow the installer window; JARVIS restarts when it's done.")
 
     def toggle_orb_mode(self):
         mode='needed' if self.store.get('orb_mode','needed')=='always' else 'always'
@@ -1477,6 +1486,23 @@ class App:
         if c['section']=='NEW ROUTINE IDEA': self.routines.dismiss(ref); log.info('Routine idea declined: %s',ref)
         elif c['section']=='SUGGESTION': self.store.feedback(ref,False,now_utc()); log.info('Suggestion declined: %s',ref)
 
+    def app_ask(self,section,title,msg,buttons,seconds=None,on_answer=None):
+        """While the JARVIS app is linked it is the one face: a question from the core is asked there, with two buttons
+        (the primary one = yes; Esc or the other = the first non-primary button). Returns the ask's id."""
+        self.dismiss_popup()
+        yes=next((b for b in buttons if b[2]),buttons[0]); no=next((b for b in buttons if b is not yes),None)
+        def answered(ok):
+            if on_answer: on_answer(ok); return
+            cmd=yes[1] if ok else (no[1] if no else None)
+            if cmd: self.ui_queue.put(cmd)
+        log.info('Asked in the app: %s – %s',section,title)
+        return self.mcp.notes.ask(section,title,msg,[yes[0],no[0] if no else 'Close'],answered,seconds)
+
+    def tell(self,text):
+        """A status line on the main card, and said by the app when it is linked (the card is hidden then)."""
+        self.insight.config(text=text)
+        if self.linked(): self.mcp.notes.info(text)
+
     def toast(self,section,title,msg,buttons,hint='',ref=''):
         """Small top-most notification. buttons: [(text, command, primary)].
         When the JARVIS app is linked, everyday notes are handed to it to say (hint tells it what it may offer)."""
@@ -1487,6 +1513,7 @@ class App:
             cid=self.comments.log(section,title,msg,hint,via='app' if self.linked() else 'bubble',ref=ref)
         if section in self.SPOKEN and self.linked():
             self.mcp.notes.add(section,title,msg,hint,comment=cid); log.info('Note for the app: %s – %s',section,title); return
+        if self.linked(): self.app_ask(section,title,msg,buttons); return
         self.dismiss_popup()
         if getattr(getattr(self,'ai',None),'editing',False): return
         if self.orb:

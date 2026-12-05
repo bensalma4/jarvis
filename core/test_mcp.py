@@ -1,4 +1,4 @@
-import unittest, tempfile, json, http.client, threading, socket
+import unittest, tempfile, json, http.client, threading, socket, time
 from pathlib import Path
 import mcp_server as M, assistant as A, ai_engine as eng, memory as mem
 from jarvis import Store
@@ -133,6 +133,16 @@ class TestMcp(unittest.TestCase):
         self.assertEqual(get('?after=0', 'bad')[0], 401)
         c.request('POST', '/mcp/notes', body='{}', headers={'Host': f'127.0.0.1:{self.port}', 'Authorization': 'Bearer tok'})
         self.assertEqual(c.getresponse().status, 405); c.close()
+        # asks: open ones come with every poll; answered once; expired ones go without calling back
+        said = []; a = n.ask('UPDATE', 'A new JARVIS is ready', 'build 16', ['Install', 'Later'], said.append)
+        st, body = get('?after=99'); self.assertEqual([(x['id'], x['choices']) for x in body['asks']], [(a, ['Install', 'Later'])])
+        self.assertNotIn('cb', body['asks'][0])
+        self.assertTrue(n.answer(a, True)); self.assertEqual(said, [True]); self.assertFalse(n.answer(a, False))
+        b = n.ask('X', 't', '', ['Allow', 'Deny'], said.append, seconds=0.01); time.sleep(0.03)
+        self.assertEqual(n.open_asks(), []); self.assertFalse(n.answer(b, True)); self.assertEqual(said, [True])
+        c2 = n.ask('X', 't', '', ['Allow', 'Deny'], said.append); n.cancel(c2); self.assertEqual(n.open_asks(), [])
+        i = n.info('Downloading…'); self.assertEqual(n.items[-1]['section'], 'INFO')
+        c.close()
         n.last_poll -= M.Notes.LINK_SECONDS + 1; self.assertFalse(self.server.linked())
         link = Path(self.tmp.name) / 'link.json'; self.server.write_link(link)
         d = json.loads(link.read_text()); self.assertEqual(d['token'], 'tok'); self.assertTrue(d['notes'].endswith('/mcp/notes'))

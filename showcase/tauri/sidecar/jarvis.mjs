@@ -109,11 +109,12 @@ export function promptLine(userName) {
  * mcp: the createMcp() object. getConfig()/saveConfig(): Roamies' settings. deliver(notes): say them (returns false
  * to try again later, e.g. while busy). fetchImpl, file, now, setTimer: for tests.
  */
-export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = () => {}, fetchImpl = globalThis.fetch,
+export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, onAsk = async () => null, onInfo = () => {}, log = () => {}, fetchImpl = globalThis.fetch,
   file = linkPath(), core = corePath(), bundled = bundledCorePath(), read = readFileSync, exists = existsSync, spawnImpl = spawn, onChange = () => {},
   now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   let link = null, last = null, pending = [], timer = null, stopped = false, connecting = null, lastStart = 0, wasLinked = false;
   let quiet = false;
+  const open = new Map();   // core asks showing here: id → AbortController (closed when the core drops the ask)
   let migrated = false, migrating = false;   // the old separate core: asked to quit once per run, then the shipped one starts
 
   function changed() { const l = !!link; if (l !== wasLinked) { wasLinked = l; onChange(l); } }
@@ -177,10 +178,27 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     changed();
     const fresh = (body.notes ?? []).filter((n) => last != null || now() - Number(n.ts) * 1000 < FRESH_MS);
     last = Number(body.last ?? last ?? 0);
-    pending.push(...fresh);
+    showAsks(Array.isArray(body.asks) ? body.asks : []);
+    for (const n of fresh) if (n.section === 'INFO') onInfo(String(n.text ?? ''));   // a status line: said as it is
+    pending.push(...fresh.filter((n) => n.section !== 'INFO'));
     if (pending.length && (await deliver(pending.slice())) !== false) pending = [];
     return POLL_MS;
   }
+
+  /** One face: a question from the core (Allow/Deny, Install/Later) is asked here once, and the answer goes back. */
+  function showAsks(asks) {
+    const ids = new Set(asks.map((a) => String(a.id)));
+    for (const [id, ctl] of open) if (!ids.has(id)) { open.delete(id); ctl.abort(); }   // expired or cancelled there
+    for (const a of asks) {
+      const id = String(a.id);
+      if (open.has(id) || seen.has(id)) continue;
+      const ctl = new AbortController(); open.set(id, ctl); seen.add(id);
+      Promise.resolve(onAsk(a, ctl.signal))
+        .then((yes) => { if (ctl.signal.aborted) return; open.delete(id); return command('answer', { id, yes: !!yes }); })
+        .catch((e) => { open.delete(id); log('jarvis_ask_error', { error: String(e?.message ?? e).slice(0, 160) }); });
+    }
+  }
+  const seen = new Set();
 
   function loop(wait = 0) {
     if (stopped) return;
@@ -205,6 +223,8 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, log = ()
     quiet: () => !!link && quiet,
     status: () => ({ linked: !!link, quiet: !!link && quiet, version: link?.version ?? '', core: !!coreLaunch(bundled, readCore(core, read, exists), exists), starting: !link && now() - lastStart < START_EVERY_MS }),
     startCore, command,
+    /** The update button: the core checks the JARVIS releases (this app's own updater is off in the JARVIS build). */
+    checkUpdate: () => command('update').catch(() => false),
     /** Quit JARVIS (one app): stop watching first, so the core isn't started again on the way out, then quit it. */
     async quit() { stopped = true; clearTimer(timer); return command('quit').catch(() => false); },
     /** A panel or menu item: 'start', or one of WINDOWS to open. */

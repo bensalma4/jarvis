@@ -136,7 +136,7 @@ class Notes:
     LINK_SECONDS = 20                     # no poll for this long = not linked: JARVIS shows its own bubbles again
 
     def __init__(self):
-        self.lock = threading.Lock(); self.items = []; self.next_id = 1; self.last_poll = 0.0
+        self.lock = threading.Lock(); self.items = []; self.next_id = 1; self.last_poll = 0.0; self.asks = {}
 
     def add(self, section, title, text, hint='', comment=None):
         """comment: its number in the Comments log, so the app can pass on Ben's reaction (rate_comment)."""
@@ -152,12 +152,44 @@ class Notes:
             self.last_poll = time.monotonic()
             return [n for n in self.items if n['id'] > after], self.next_id - 1
 
+    # ---------- asks: a question JARVIS core needs Ben to answer (Allow/Deny, Install/Later), shown by the app ----------
+    ASK_SECONDS = 15 * 60                  # an unanswered ask goes away (an approval has its own, shorter wait)
+
+    def ask(self, section, title, text, choices, on_answer, seconds=None):
+        """choices: [yes label, no label]. on_answer(yes: bool) runs once, on the server thread; never on expiry."""
+        with self.lock:
+            aid = f'q{self.next_id}'; self.next_id += 1
+            self.asks[aid] = {'id': aid, 'section': section, 'title': title or '', 'text': text or '',
+                              'choices': [str(c) for c in choices][:2],
+                              'expires': time.monotonic() + (seconds or self.ASK_SECONDS), 'cb': on_answer}
+            return aid
+
+    def open_asks(self):
+        with self.lock:
+            asks = self.asks; t = time.monotonic()
+            for k in [k for k, a in asks.items() if a['expires'] <= t]: asks.pop(k)
+            return [{k: v for k, v in a.items() if k not in ('cb', 'expires')} for a in asks.values()]
+
+    def answer(self, aid, yes):
+        """Ben answered in the app. False when that ask is gone (answered, cancelled or expired)."""
+        with self.lock:
+            a = self.asks.pop(str(aid), None)
+        if not a or a['expires'] <= time.monotonic(): return False
+        a['cb'](bool(yes)); return True
+
+    def cancel(self, aid):
+        with self.lock: self.asks.pop(str(aid), None)
+
+    def info(self, text):
+        """A plain line for the app to say as it is (e.g. an update's progress), not a comment for the brain."""
+        return self.add('INFO', '', text)
+
     def linked(self):
         return self.last_poll > 0 and time.monotonic() - self.last_poll < self.LINK_SECONDS
 
 
 class McpServer:
-    COMMANDS = ('open', 'quit', 'update')
+    COMMANDS = ('open', 'quit', 'update', 'answer')
 
     def __init__(self, bridge, token, port=DEFAULT_PORT, version='0', command=None, busy=None):
         """command(name, data) -> bool: things the JARVIS app asks of the core (open a window, quit).
@@ -221,7 +253,8 @@ class McpServer:
                     items, last = srv.notes.since(after)
                     try: quiet = bool(srv.busy())
                     except Exception: quiet = False
-                    return self._send(200, {'notes': items, 'last': last, 'version': srv.version, 'quiet': quiet})
+                    return self._send(200, {'notes': items, 'last': last, 'version': srv.version, 'quiet': quiet,
+                                            'asks': srv.notes.open_asks()})
                 self._send(405, {'error': 'Server-sent events are not offered; use POST.'}, {'Allow': 'POST'})
 
             def do_DELETE(self):

@@ -2062,6 +2062,13 @@ function setLogin(on) { login.asked = true; send({ type: 'login_item', on }); }
 // page: this copy can't replace itself (Linux, installed from a .deb or .rpm), so "install" opens the download page.
 const update = { available: null, told: null, manual: false, installing: false, checking: false, result: null, page: false, done: null };
 function checkUpdates(manual = false) {
+  if (jarvisLink) {                       // JARVIS build: the core checks the JARVIS releases and offers Install here
+    if (!manual) return;                  // it checks on its own every hour and when this app links
+    update.checking = false; update.result = null; panel();
+    if (jarvisLink.linked()) { jarvisLink.checkUpdate(); say('Checking for a new JARVIS…', 'determined'); }
+    else say("I can't check for updates right now: the JARVIS core isn't running. Try again in a minute.", 'concerned');
+    return;
+  }
   update.manual = manual;
   if (manual) { update.checking = true; update.result = null; panel(); }
   send({ type: 'update', install: false });
@@ -2767,7 +2774,7 @@ async function onMenu(id, via) {
   } else if (id === 'skipallow') {
     config.skipAllow = !config.skipAllow; saveConfig(); menu();
     say(config.skipAllow ? "I'll go ahead without asking Allow first. Turn it off any time on the General page." : "I'll ask before risky steps again.", config.skipAllow ? 'determined' : 'happy');
-  } else if (id === 'update') { checkUpdates(true); jarvisLink?.command('update').catch(() => {}); }   // JARVIS build: the core checks bensalma4/jarvis releases
+  } else if (id === 'update') checkUpdates(true);   // JARVIS build: the core checks bensalma4/jarvis releases
   else if (id === 'install_update') installUpdate();
   else if (id === 'login') setLogin(!login.on);
   else if (id === 'logs') fs.mkdir(LOG_DIR, { recursive: true, mode: 0o700 }).then(() => openUrl(LOG_DIR)).catch(() => {});
@@ -3159,6 +3166,10 @@ var jarvisLink = createJarvisLink({
     else { ui({ kind: 'agent', e: { type: 'emote', action: 'remind' } }); say(`${notes[0].title ? `${notes[0].title}: ` : ''}${notes[0].text}`, 'concerned'); }
     return true;
   },
+  // One face: the core's questions (Allow/Deny, Install/Later, may I learn) are asked here, in the usual Allow bubble;
+  // the first choice is yes, the other one or Esc is no. Its status lines (an update's progress) are said as they are.
+  onAsk: async (a, signal) => isYes(await ask({ placeholder: `${a.title}${a.text ? ` ${a.text}` : ''}`.trim(), choices: a.choices?.length ? a.choices : ['Allow', "Don't allow"] }, signal)),
+  onInfo: (text) => { if (text) say(text, 'happy'); },
 });
 jarvisLink.start();
 
