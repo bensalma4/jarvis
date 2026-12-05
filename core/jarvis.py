@@ -1038,6 +1038,18 @@ class App:
                    'Once a day Claude reads a summary of your day (apps, filtered window titles, file jobs, your questions) and updates JARVIS memory: projects, habits, preferences. Under 1 cent a day. You can see, edit and delete everything in Memory.',
                    [('Turn on',on,True),('No',off,False)])
 
+    @staticmethod
+    def learn_complete(engine):
+        """Learning thinks on Sonnet; if Sonnet can't answer (not on this key, outage), the same day is learned on Haiku.
+        Budget and 'not connected' stop learning outright - another model would not help."""
+        def complete(system,messages,tools,tool_choice=None):
+            try: return engine.complete(system,messages,tools,tool_choice,mode='smart',label='Memory')
+            except assistant.AssistantError as e:
+                if str(e).startswith(('Monthly AI budget','Claude is not connected')): raise
+                log.info('Learning on Sonnet failed (%s); using Haiku',e)
+                return engine.complete(system,messages,tools,tool_choice,mode='fast',label='Memory')
+        return complete
+
     def learn(self,days,final=True):
         """Learn from the given days on a background thread. final=False: today, still in progress."""
         if self.learning: return False
@@ -1047,7 +1059,7 @@ class App:
             try:
                 for day in days:
                     jobs=[{'when':j['when'],'status':j['status'],'kind':j['kind'],'spec':j['spec']} for j in self.jobs.recent(40) if j['when'].startswith(day)]
-                    learned+=memmod.learn_day(self.memory,day,ctx.timeline(day),jobs,ctx.questions(day),engine.complete,final=final)
+                    learned+=memmod.learn_day(self.memory,day,ctx.timeline(day),jobs,ctx.questions(day),self.learn_complete(engine),final=final)
             except Exception as e:
                 err=e; log.warning('Learning failed: %s',e); self.learn_retry=time.monotonic()+2*3600
             finally:

@@ -300,6 +300,20 @@ with tempfile.TemporaryDirectory() as d:
         if not app.learning: break
         _t.sleep(0.05)
     assert len(digests) == 3 and digests[0]['tool_choice']['name'] == 'update_memory', len(digests)
+    assert all(d['model'] == 'claude-sonnet-5-5' for d in digests), [d['model'] for d in digests]   # learning thinks harder
+    # Sonnet not available on this key: the day is still learned, on Haiku
+    import assistant as _as, memory as memmod
+    fb = []
+    def no_sonnet(body, key):
+        fb.append(body['model'])
+        if body['model'] == 'claude-sonnet-5-5': raise _as.eng.AIError('model not available')
+        return fake(body, key)
+    calls = app.learn_complete(app.brain())
+    app.brain().invoke = no_sonnet
+    r_, cost_ = calls(memmod.DIGEST_SYSTEM, [{'role': 'user', 'content': [{'type': 'text', 'text': _j.dumps({'day': '2026-01-02'})}]}],
+                      [memmod.DIGEST_TOOL], {'type': 'tool', 'name': 'update_memory'})
+    assert fb == ['claude-sonnet-5-5', 'claude-haiku-5-5'] and r_['content'][0]['name'] == 'update_memory', fb
+    app.brain().invoke = fake
     app.memory_tick()                                       # shows the news on the main card
     assert app.insight.cget('text').startswith('Memory: Learned: Works on TradeLens_9.html'), app.insight.cget('text')
     assert app.memory.pending_days(datetime.now().astimezone().date(), lambda d: True) == []
