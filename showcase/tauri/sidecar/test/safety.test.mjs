@@ -224,6 +224,18 @@ console.log('safety tests: passed');
     assert.ok(!isRiskyClick(l), `"${l}" is a normal click`);
   console.log('multilingual risky click tests: passed');
 }
+// Hebrew (Ben's apps are in Hebrew): with "and"/"to" stuck on the front (ו, ל), and the construct forms.
+{
+  const { isRiskyClick, riskyKind } = await import('../safety.mjs');
+  for (const l of ['מחק', 'מחיקת חשבון', 'למחוק את הקובץ', 'שלח', 'שליחה', 'ושלח', 'שלם עכשיו', 'מעבר לתשלום', 'קנה עכשיו', 'רכישה', 'המשך לקופה',
+    'בצע הזמנה', 'התנתק', 'ביטול מנוי', 'רוקן את האשפה', 'פרסם', 'להסיר', 'הסרת התקנה', 'איפוס הגדרות', 'סגירת חשבון'])
+    assert.ok(isRiskyClick(l), `"${l}" needs a yes`);
+  for (const l of ['הגדרות', 'הבא', 'שמור', 'ביטול', 'היסטוריית תשלומים', 'פרטי תשלום', 'משלוח חינם', 'הסרט', 'שליחות', 'קניות', 'השלם פרופיל',
+    'כרטיסייה חדשה', 'שחזור', 'מזעור', 'הצגת סיסמה', 'יצירת לקוח'])
+    assert.ok(!isRiskyClick(l), `"${l}" is a normal click`);
+  assert.equal(riskyKind('שלח הודעה'), 'שלח'); assert.equal(riskyKind('ושלח'), 'שלח'); assert.equal(riskyKind('מחיקת חשבון'), 'מחיקת');
+  console.log('hebrew risky click tests: passed');
+}
 // Redirects joined with & (2>&1, &>file) are part of the command, not a background job.
 assert.deepEqual(splitCommand('ls 2>&1 | head').map((p) => p.text), ['ls 2>&1', 'head'], '2>&1 stays one part');
 assert.equal(classifyCommand('ls -la /tmp/x 2>&1 | head -50', HOME).level, SAFE, '2>&1 on a read-only command');

@@ -313,8 +313,21 @@ fn risky_words() -> Vec<String> {
     for what in ["payment", "order", "purchase", "transfer"] {
         v.push(format!("confirm {what}"));
     }
+    // Hebrew, also with "and"/"to" on the front (ושלח, למחוק).
+    for w in RISKY_HE {
+        for pre in ["", "ו", "ל", "ול"] {
+            v.push(format!("{pre}{w}"));
+        }
+    }
     v
 }
+// Kept in sync with RISKY_HE_WORDS in sidecar/safety.mjs.
+const RISKY_HE: &[&str] = &[
+    "מחק", "מחיקה", "מחיקת", "מחוק", "הסר", "הסרה", "הסרת", "הסיר", "שלח", "שליחה", "שליחת", "שלוח", "שלם", "לתשלום", "בצע תשלום", "אשר תשלום",
+    "קנה", "קנייה", "קניה", "קנות", "רכוש", "רכישה", "רכישת", "לקופה", "בצע הזמנה", "אשר הזמנה", "השלם הזמנה", "הזמן עכשיו", "בצע העברה",
+    "אשר העברה", "העבר כסף", "משוך", "משיכה", "התנתק", "התנתקות", "יציאה מהחשבון", "צא מהחשבון", "בטל מנוי", "ביטול מנוי", "בטל את המנוי",
+    "ביטול המנוי", "רוקן", "אפס", "איפוס", "פרסם", "השבת", "סגור חשבון", "סגירת חשבון", "בטל גישה", "ביטול גישה",
+];
 const RISKY_CJK: &[&str] = &[
     "删除", "刪除", "移除", "清空", "支付", "付款", "购买", "購買", "发送", "發送", "退出登录", "登出", "注销", "削除", "消去", "支払", "購入", "送信", "ログアウト", "退会",
     "삭제", "결제", "구매", "전송", "보내기", "로그아웃",
@@ -811,6 +824,8 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("at most 8 are named", revealed(&[], &(1..=12).map(|i| format!("Item {i}")).collect::<Vec<_>>()).len() == 8),
         ("risky labels need a yes", risky("Delete account") && risky("Place your order") && risky("Cancel my subscription") && risky("Löschen") && risky("削除する")),
         ("everyday labels don't", !risky("Save") && !risky("Undelete") && !risky("Sender name") && !risky("Cancel") && !risky("Payment details")),
+        ("hebrew risky labels need a yes", risky("מחק") && risky("ושלח") && risky("למחוק את הקובץ") && risky("מעבר לתשלום") && risky("התנתק")),
+        ("hebrew everyday labels don't", !risky("משלוח חינם") && !risky("הסרט") && !risky("פרטי תשלום") && !risky("כרטיסייה חדשה") && !risky("ביטול")),
         ("cmd is Ctrl on Windows", parse_combo("cmd+a") == Some((MOD_CTRL, 0x41)) && parse_combo("Cmd + S") == Some((MOD_CTRL, 0x53))),
         ("named and symbol keys", parse_combo("return") == Some((0, 0x0D)) && parse_combo("shift+tab") == Some((MOD_SHIFT, 0x09)) && parse_combo("*") == Some((MOD_SHIFT, 0x38)) && parse_combo("+") == Some((MOD_SHIFT, 0xBB))),
         ("cmd++ zooms in, ctrl+end goes to the end", parse_combo("cmd++") == Some((MOD_CTRL | MOD_SHIFT, 0xBB)) && parse_combo("ctrl+end") == Some((MOD_CTRL, 0x23))),

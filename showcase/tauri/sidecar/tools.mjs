@@ -301,6 +301,25 @@ export function needsMouseStep(message) {
   return m ? Number(m[1]) - 1 : null;
 }
 
+/**
+ * Ids after a plan's first click (upTo: the steps before it, and it): they came from the read before the plan, but the
+ * click may have changed the page and the helper re-reads it, so a number can point at something else by then (Ben's
+ * log: a form field's id was the browser's New tab button). Such a step goes by the words the model saw for that id
+ * (controls: the read's list, id = index + 1), or the plan is refused before anything runs.
+ */
+export function lateIdSteps(steps, upTo, controls) {
+  return steps.map((s, i) => {
+    if (i < upTo || s.id == null) return s;
+    const label = String(controls?.[Number(s.id) - 1]?.label ?? '').trim();
+    const why = `Step ${i + 1} uses id ${s.id} after step ${upTo} clicked: the page may have changed, so that number can point at something else now.`;
+    const { id, ...rest } = s;
+    if (label && s.do === 'click') return { ...rest, do: 'click_text', text: label };
+    if (label && s.do === 'hover') return { ...rest, text: label };
+    if (label && (s.do === 'fill' || s.do === 'choose')) return { ...rest, field: label };
+    throw new Error(`${why} Nothing ran. Use its visible words (click_text, or fill with field), or put the steps after the click in a new call: its result has fresh ids.`);
+  });
+}
+
 export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
@@ -940,6 +959,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           const upTo = firstClick < 0 ? steps.length : firstClick + 1;
           const spec = t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
           const live = steps.slice(0, upTo).some((s) => s.id != null) ? await liveControls(spec) : null;
+          const safe = lateIdSteps(steps, upTo, sameApp ? lastRead.controls : null);
           // A point from an old screenshot can be in the wrong window: take a fresh one when it may not match.
           const wantsPoint = steps.some((s) => (s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null);
           if (wantsPoint) {
@@ -956,7 +976,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             }
           }
           const mapped = [];
-          for (const [i, s] of steps.entries()) {
+          for (const [i, s] of safe.entries()) {
             if ((s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null) { const [x, y] = await shotPoint(s.x, s.y); mapped.push({ ...s, x, y, global: true, rel: [s.x, s.y] }); }
             else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label }); }
             else mapped.push(s);

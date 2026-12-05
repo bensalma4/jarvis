@@ -17,6 +17,10 @@
     if (y + h > bounds.b) y = cy - BELOW - h;
     return [Math.round(Math.max(bounds.l, Math.min(x, bounds.r - w))), Math.round(Math.max(bounds.t, Math.min(y, bounds.b - h)))];
   };
+  // Hebrew or Arabic anywhere in it (JARVIS build): its spaces come from the right-to-left stack even when the first word
+  // is English and the field runs left to right, else each space is a full Martian Mono cell, wider than a Hebrew
+  // letter, and reads as a double space.
+  R.rtlScript = (text) => /[\u0590-\u05FF\uFB1D-\uFB4F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(text ?? ''));
   if (typeof document === 'undefined') return;
 
   const LINE = 18, LINES = 5;
@@ -44,7 +48,7 @@
 .ab-in .ab-text:focus-visible { outline: 2px solid transparent; outline-offset: 0; }
 .ab-in .ab-text::placeholder { color: var(--ink-3); opacity: 1; }
 /* 12.5px, as in the capsule: at 13.5px the dots under a final ي fall outside the 18px line and are cut off. */
-.ab-in .ab-text:dir(rtl) { font-size: 12.5px; font-family: "Roamies Arabic RTL", "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; }
+.ab-in .ab-text:dir(rtl), .ab-in .ab-text.ab-rtl-script { font-size: 12.5px; font-family: "Roamies Arabic RTL", "Martian Mono", "Roamies Arabic", ui-monospace, Menlo, monospace; }
 .ab-in .ab-text::selection { background: #1f5f58; color: #e8fffa; }
 @media (prefers-reduced-motion: reduce) { .ab, .ab.on { transition: none; } }
 @media (forced-colors: active) { .ab { clip-path: none; padding: 0; border: 2px solid CanvasText; } .ab-in { clip-path: none; } .ab-mark { background: CanvasText; box-shadow: none; } }
@@ -62,6 +66,7 @@
   const follow = () => { if (!held()) put(R.askBarPlace(cursor, size, bounds())); };
   // One line, growing to five as you type (then it scrolls).
   const fit = () => {
+    ta.classList.toggle('ab-rtl-script', R.rtlScript(ta.value));
     ta.style.height = `${LINE}px`;
     const full = ta.scrollHeight;
     ta.style.height = `${Math.max(LINE, Math.min(full, LINE * LINES))}px`;
