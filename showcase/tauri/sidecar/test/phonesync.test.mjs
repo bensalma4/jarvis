@@ -10,6 +10,7 @@ const pairing = makePairing({ device: 'a1b2c3', name: 'Laptop' });
 const phoneFact = { id: 'f9', text: 'Parks at the north lot', createdAt: NOW - 5000 };
 let phoneSaw;
 const fp = await startFakePhone({ pairing, phone: 'beef', now: () => NOW, answer: (b) => {
+  if (b.hello) return { phone: { device: 'beef', name: 'Pixel' } };
   phoneSaw = b;
   const mine = merge({ local: { commitments: [], facts: [phoneFact] }, device: 'beef', now: NOW });
   return { phone: { device: 'beef', name: 'Pixel' }, mem: mine.out,
@@ -41,6 +42,14 @@ assert.equal(r.events, 0, 'events are sent once (acked)');
 sent = []; ack = 0;
 r = await phonePass(deps({ sendEvents: async () => false }));
 assert.equal(ack, 0); assert.equal(r.status, 'ok');
+
+// memory goes out only after the paired phone said hello: a gateway that isn't it gets a hello and nothing more
+const bodies = [];
+const spy = (o) => { bodies.push(o.msg); return { status: 'error', error: 'UND_ERR_SOCKET' }; };
+assert.equal((await phonePass(deps({ exchange: spy }))).status, 'error');
+assert.equal(bodies.length, 1, 'only the hello');
+const helloSize = JSON.stringify(bodies[0]).length;
+assert.ok(helloSize < 400, `the hello carries no memory (${helloSize} bytes)`);
 
 // not on the phone's hotspot / app not listening / no gateway
 assert.equal((await phonePass(deps({ findGateway: async () => null }))).status, 'away');

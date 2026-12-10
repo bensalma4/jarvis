@@ -1,5 +1,6 @@
 // One laptop ↔ phone sync pass (JARVIS build), every side effect passed in (tested with test/phonefake.mjs):
-// find the phone (this PC's gateway on its hotspot) → send this laptop's memory and what JARVIS learned → take the
+// find the phone (this PC's gateway on its hotspot) → a hello, answered by the paired phone (a router or a hotel's
+// network gets that and nothing more) → send this laptop's memory and what JARVIS learned → take the
 // phone's memory and its new events → merge (sync.mjs, with the same brake) → apply → events to the core, then ack.
 import { randomBytes } from 'node:crypto';
 import { request, openReply } from './phonelink.mjs';
@@ -9,6 +10,13 @@ export async function phonePass(d) {
   const now = d.now ?? Date.now(), key = Buffer.from(d.pairing.key, 'base64');
   const host = await d.findGateway();
   if (!host) return { status: 'away' };
+  const hi = randomBytes(12).toString('hex');
+  const h = await d.exchange({ host, msg: request({ key, laptop: d.pairing.laptop, body: { hello: true }, now, nonce: hi }) });
+  if (h.status !== 'ok') return { status: h.status, error: h.error };
+  try {
+    const who = openReply({ key, phone: d.pairing.phone, nonce: hi, msg: h.msg, now });
+    if (!who?.phone?.device) throw new Error('no phone id');
+  } catch (e) { d.log('phone_sync', { error: String(e.message).slice(0, 60) }); return { status: 'error', error: e.message }; }
   const snap = d.snapshot();
   if (snap.readOnly) return { status: 'error', error: 'memory here is from a newer JARVIS' };
   const state = snap.trusted ? d.readState() ?? undefined : undefined;
