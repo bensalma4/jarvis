@@ -2,17 +2,17 @@
 import http from 'node:http';
 import { openRequest, reply, requestNonce } from '../phonelink.mjs';
 
-export function startFakePhone({ pairing, phone = 'f00d', answer = () => ({}) }) {
+export function startFakePhone({ pairing, phone = 'f00d', answer = () => ({}), now = () => Date.now() }) {
   const key = Buffer.from(pairing.key, 'base64'), seen = new Set(), got = [];
   const srv = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       try {
-        const msg = JSON.parse(raw), body = openRequest({ key, laptop: pairing.laptop, msg, seen });
+        const msg = JSON.parse(raw), body = openRequest({ key, laptop: pairing.laptop, msg, seen, now: now() });
         got.push(body);
         const nonce = requestNonce({ key, laptop: pairing.laptop, msg });
-        res.end(JSON.stringify(reply({ key, phone, nonce, body: answer(body) })));
+        res.end(JSON.stringify(reply({ key, phone, nonce, body: answer(body), now: now() })));
       } catch { res.destroy(); }      // a box that doesn't open: no answer at all
     });
   });

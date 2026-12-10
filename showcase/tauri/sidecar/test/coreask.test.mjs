@@ -53,4 +53,13 @@ assert.deepEqual(delivered.map((n) => n.text), ['Stretch']);
 
 // the update button: the core checks (this app's own updater is off in the JARVIS build)
 assert.equal(await link.checkUpdate(), true); assert.deepEqual(posts.at(-1), ['/mcp/update', {}]);
+// request: a command that answers with data
+const reqs = [];
+const link2 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, file, now: () => NOW, deliver: async () => true,
+  fetchImpl: async (url, opts = {}) => { reqs.push([new URL(url).pathname, JSON.parse(opts.body)]); return { ok: true, json: async () => ({ ok: true, result: { added: 2 } }) }; } });
+assert.deepEqual(await link2.request('phone_events', { events: [1, 2] }), { added: 2 });
+assert.deepEqual(reqs.at(-1), ['/mcp/phone_events', { events: [1, 2] }]);
+const link3 = J.createJarvisLink({ mcp, getConfig: () => config, saveConfig: () => {}, file, now: () => NOW, deliver: async () => true,
+  fetchImpl: async () => ({ ok: false, json: async () => ({ ok: false }) }) });
+assert.equal(await link3.request('memory_items'), null);
 console.log('core asks ok');

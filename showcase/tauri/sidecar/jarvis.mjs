@@ -141,6 +141,19 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, onAsk = 
     return r.ok;
   }
 
+  /** A command whose answer carries data (phone_events, memory_items): its result, or null. */
+  async function request(name, data = {}) {
+    const l = link ?? readLink(file, read);
+    if (!l) return null;
+    try {
+      const r = await fetchImpl(`${l.url}/${name}`, { method: 'POST', headers: { Authorization: `Bearer ${l.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(data), signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) return null;
+      const b = await r.json();
+      return b?.ok ? b.result ?? null : null;
+    } catch { return null; }
+  }
+
   async function ensureConnection(l) {
     const cfg = getConfig(), key = linkKey(l);
     const have = mcp.has(NAME);
@@ -222,7 +235,7 @@ export function createJarvisLink({ mcp, getConfig, saveConfig, deliver, onAsk = 
      *  him or taking the mouse is asked, not guessed. */
     quiet: () => !!link && quiet,
     status: () => ({ linked: !!link, quiet: !!link && quiet, version: link?.version ?? '', core: !!coreLaunch(bundled, readCore(core, read, exists), exists), starting: !link && now() - lastStart < START_EVERY_MS }),
-    startCore, command,
+    startCore, command, request,
     /** The update button: the core checks the JARVIS releases (this app's own updater is off in the JARVIS build). */
     checkUpdate: () => command('update').catch(() => false),
     /** Quit JARVIS (one app): stop watching first, so the core isn't started again on the way out, then quit it. */
