@@ -1,0 +1,54 @@
+// The laptop ↔ phone link (JARVIS build): pairing by QR, and the sealed messages of one sync over the phone's hotspot.
+// The phone listens on PORT; the laptop only connects out. Every message is AES-256-GCM (sync.mjs seal) with the
+// pairing key, bound to the sender's id, time-stamped and with a one-time nonce, so a copy can't be replayed.
+import { randomBytes } from 'node:crypto';
+import { seal, unseal } from './sync.mjs';
+
+export const PORT = 47833;
+export const VERSION = 1;
+export const SKEW_MS = 120_000;
+const PREFIX = 'jarvis-pair:';
+
+/** A new pairing for the QR: this laptop's id and name, and a fresh 32-byte key. */
+export const makePairing = ({ device, name = '' }) =>
+  ({ v: VERSION, laptop: String(device), name: String(name).slice(0, 60), key: randomBytes(32).toString('base64') });
+export const pairingText = (p) => PREFIX + Buffer.from(JSON.stringify(p)).toString('base64url');
+/** What a scanned QR says, or null if it isn't a JARVIS pairing. */
+export function readPairing(text) {
+  const s = String(text ?? '');
+  if (!s.startsWith(PREFIX)) return null;
+  try {
+    const p = JSON.parse(Buffer.from(s.slice(PREFIX.length), 'base64url').toString('utf8'));
+    if (p?.v !== VERSION || typeof p.laptop !== 'string' || !/^[0-9a-f]{1,16}$/.test(p.laptop)) return null;
+    if (typeof p.key !== 'string' || Buffer.from(p.key, 'base64').length !== 32) return null;
+    return { v: p.v, laptop: p.laptop, name: String(p.name ?? '').slice(0, 60), key: p.key };
+  } catch { return null; }
+}
+
+const fresh = (at, now) => Number.isFinite(at) && Math.abs(now - at) <= SKEW_MS;
+
+/** The laptop's request: body sealed with the laptop's id bound in. */
+export function request({ key, laptop, body, now = Date.now(), nonce = randomBytes(12).toString('hex') }) {
+  return { laptop, box: seal(key, { v: VERSION, nonce, at: now, body }, `laptop:${laptop}`) };
+}
+/** On the phone: the request's body. Throws if it doesn't open, is stale, or was seen before (seen: a Set of nonces). */
+export function openRequest({ key, laptop, msg, now = Date.now(), seen }) {
+  if (msg?.laptop !== laptop) throw new Error('not the paired laptop');
+  const m = unseal(key, msg.box, `laptop:${laptop}`);
+  if (!fresh(m.at, now)) throw new Error('bad time');
+  if (seen?.has(m.nonce)) throw new Error('replay');
+  seen?.add(m.nonce);
+  return m.body;
+}
+/** The phone's answer to one request (its nonce), with the phone's id bound in. */
+export function reply({ key, phone, nonce, body, now = Date.now() }) {
+  return { phone, box: seal(key, { v: VERSION, re: nonce, at: now, body }, `phone:${phone}`) };
+}
+/** On the laptop: the answer's body. Throws unless it opens and answers this request. */
+export function openReply({ key, phone, nonce, msg, now = Date.now() }) {
+  if (phone && msg?.phone !== phone) throw new Error('not the paired phone');
+  const m = unseal(key, msg.box, `phone:${msg.phone}`);
+  if (m.re !== nonce) throw new Error('not an answer to this request');
+  if (!fresh(m.at, now)) throw new Error('bad time');
+  return m.body;
+}
