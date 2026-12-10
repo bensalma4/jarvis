@@ -435,8 +435,10 @@ assert.equal(r2.status, 'error', 'a phone that can\'t open it says nothing');
 fp.close();
 const r3 = await L.exchange({ host: '127.0.0.1', port: fp.port, msg: {} });
 assert.equal(r3.status, 'refused', 'the phone is there but the app isn\'t listening');
-const r4 = await L.exchange({ host: '10.255.255.1', port: 47833, msg: {}, timeout: 300 });
-assert.equal(r4.status, 'unreachable');
+const timeout = async () => { throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); };
+assert.equal((await L.exchange({ host: '10.255.255.1', msg: {}, fetchImpl: timeout })).status, 'unreachable', 'no answer at all');
+const hostDown = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'EHOSTUNREACH' } }); };
+assert.equal((await L.exchange({ host: '10.255.255.1', msg: {}, fetchImpl: hostDown })).status, 'unreachable');
 console.log('phonelink transport tests: passed');
 ```
 

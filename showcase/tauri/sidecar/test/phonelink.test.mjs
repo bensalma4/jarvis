@@ -25,3 +25,32 @@ const rep = L.reply({ key, phone: 'f0f0', nonce: 'n5', body: { events: [] }, now
 assert.deepEqual(L.openReply({ key, phone: 'f0f0', nonce: 'n5', msg: rep, now: NOW }), { events: [] });
 assert.throws(() => L.openReply({ key, phone: 'f0f0', nonce: 'other', msg: rep, now: NOW }), /answer/, 'an answer to this request only');
 console.log('phonelink pairing tests: passed');
+
+// ---- finding the phone, and one exchange ----
+const { startFakePhone } = await import('./phonefake.mjs');
+assert.equal(L.gatewayFrom(`
+IPv4 Route Table
+Active Routes:
+Network Destination        Netmask          Gateway       Interface  Metric
+          0.0.0.0          0.0.0.0    192.168.236.92   192.168.236.17     35
+`, 'win32'), '192.168.236.92');
+assert.equal(L.gatewayFrom('default via 10.137.4.1 dev wlan0 proto dhcp metric 600\n', 'linux'), '10.137.4.1');
+assert.equal(L.gatewayFrom('nothing here', 'win32'), null);
+assert.equal(await L.findGateway({ platform: 'win32', run: async (cmd, args) => (assert.deepEqual([cmd, args], ['route', ['print', '-4', '0.0.0.0']]), '0.0.0.0 0.0.0.0 172.20.10.1 172.20.10.2 25') }), '172.20.10.1');
+assert.equal(await L.findGateway({ platform: 'win32', run: async () => { throw new Error('no route'); } }), null);
+
+const fp = await startFakePhone({ pairing: p, answer: (b) => ({ echo: b.hi }) });
+const nonce = 'abc123';
+const r1 = await L.exchange({ host: '127.0.0.1', port: fp.port, msg: L.request({ key, laptop: 'a1b2c3', body: { hi: 7 }, nonce }) });
+assert.equal(r1.status, 'ok');
+assert.deepEqual(L.openReply({ key, phone: 'f00d', nonce, msg: r1.msg }), { echo: 7 });
+const r2 = await L.exchange({ host: '127.0.0.1', port: fp.port, msg: L.request({ key: other, laptop: 'a1b2c3', body: {} }) });
+assert.equal(r2.status, 'error', 'a phone that can\'t open it says nothing');
+fp.close();
+const r3 = await L.exchange({ host: '127.0.0.1', port: fp.port, msg: {} });
+assert.equal(r3.status, 'refused', 'the phone is there but the app isn\'t listening');
+const timeout = async () => { throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); };
+assert.equal((await L.exchange({ host: '10.255.255.1', msg: {}, fetchImpl: timeout })).status, 'unreachable', 'no answer at all');
+const hostDown = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'EHOSTUNREACH' } }); };
+assert.equal((await L.exchange({ host: '10.255.255.1', msg: {}, fetchImpl: hostDown })).status, 'unreachable');
+console.log('phonelink transport tests: passed');

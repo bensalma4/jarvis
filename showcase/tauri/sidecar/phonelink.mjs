@@ -52,3 +52,40 @@ export function openReply({ key, phone, nonce, msg, now = Date.now() }) {
   if (!fresh(m.at, now)) throw new Error('bad time');
   return m.body;
 }
+
+/** The request's nonce, for the phone's answer (unseals it; throws like openRequest). */
+export const requestNonce = ({ key, laptop, msg }) => unseal(key, msg.box, `laptop:${laptop}`).nonce;
+
+// ---------- finding the phone ----------
+// On the phone's hotspot, the phone is this PC's default gateway.
+export function gatewayFrom(text, platform) {
+  const s = String(text ?? '');
+  if (platform === 'win32') {
+    const m = /^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d{1,3}(?:\.\d{1,3}){3})\s/m.exec(s);
+    return m ? m[1] : null;
+  }
+  const m = /^default via (\d{1,3}(?:\.\d{1,3}){3})\b/m.exec(s);
+  return m ? m[1] : null;
+}
+export async function findGateway({ platform = process.platform, run }) {
+  try {
+    const out = platform === 'win32' ? await run('route', ['print', '-4', '0.0.0.0']) : await run('ip', ['-4', 'route', 'show', 'default']);
+    return gatewayFrom(out, platform);
+  } catch { return null; }
+}
+
+// ---------- one exchange ----------
+/** POSTs one sealed message to the phone. refused: the phone is there, the app isn't listening; unreachable: no answer. */
+export async function exchange({ host, port = PORT, msg, timeout = 4000, fetchImpl = globalThis.fetch }) {
+  try {
+    const r = await fetchImpl(`http://${host}:${port}/jarvis/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(msg), signal: AbortSignal.timeout(timeout) });
+    if (!r.ok) return { status: 'error', error: `HTTP ${r.status}` };
+    return { status: 'ok', msg: await r.json() };
+  } catch (e) {
+    const code = e?.cause?.code ?? e?.code;
+    if (code === 'ECONNREFUSED') return { status: 'refused' };
+    if (e?.name === 'TimeoutError' || code === 'ETIMEDOUT' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return { status: 'unreachable' };
+    return { status: 'error', error: String(code ?? e?.message ?? e).slice(0, 80) };
+  }
+}
