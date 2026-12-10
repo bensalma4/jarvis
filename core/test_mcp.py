@@ -161,6 +161,12 @@ class TestMcp(unittest.TestCase):
         self.assertEqual(post('/mcp/quit', {}, tok='bad')[0], 401)
         self.assertEqual(post('/mcp/explode', {})[0], 404)
         self.assertEqual(got, [('open', {'window': 'timeline'}), ('open', {'window': 'nope'})])
+        # commands can answer with data, and phone events can be large
+        self.server.command = lambda name, data: {'added': len(data.get('events', []))} if name == 'phone_events' else False
+        big = {'events': [{'id': f'a1:{i}', 'kind': 'note', 'text': 'x' * 900} for i in range(50)]}
+        self.assertEqual(post('/mcp/phone_events', big), (200, {'ok': True, 'result': {'added': 50}}))
+        self.server.command = lambda name, data: {'items': []} if name == 'memory_items' else False
+        self.assertEqual(post('/mcp/memory_items', {}), (200, {'ok': True, 'result': {'items': []}}))
 
     def test_port_busy(self):
         s2 = M.McpServer(self.bridge, 'x', self.port).start()

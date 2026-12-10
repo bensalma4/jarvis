@@ -401,6 +401,13 @@ with tempfile.TemporaryDirectory() as d:
     assert app.app_command('answer', {'id': q[-1]['id'], 'yes': False}); app.pump_ui(); r.update()
     assert app.update_next > nxt + 3600, 'Later = ask again tomorrow'
     app.was_linked = False; app.update_next = nxt                         # as before, for the link checks below
+    # the phone's events, through the link, into today's timeline; what JARVIS learned, for the phone
+    from datetime import datetime as _dt
+    ev = {'id': 'a1:1', 'kind': 'note', 'start': _dt.now().astimezone().isoformat(), 'text': 'Call the broker'}
+    assert app.app_command('phone_events', {'events': [ev]}) == {'added': 1} and app.app_command('phone_events', {'events': [ev]}) == {'added': 0}
+    import context as _cx                                   # (an earlier check put a fake timeline on app.ctx)
+    assert [e['text'] for e in _cx.Context(app, app.memory.db_path).timeline('today').get('away', [])] == ['Call the broker']
+    assert isinstance(app.app_command('memory_items', {})['items'], list)
     app.tell('JARVIS is up to date.'); assert app.mcp.notes.items[-1]['section'] == 'INFO' and app.mcp.notes.items[-1]['text'] == 'JARVIS is up to date.'
     app.comments_window(); r.update(); assert 'comments' in app._windows and app._windows['comments'].winfo_exists()
     # "not relevant" by voice to one routine idea: that idea is dismissed (it won't come back), not the whole kind

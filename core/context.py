@@ -6,7 +6,7 @@ plain attributes of the running App (no Tk calls).
 import json, sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
-import sessions, titles, health
+import sessions, titles, health, phone
 
 
 def _local(dt):
@@ -79,9 +79,12 @@ class Context:
             except ValueError: return {'error': "day must be 'today', 'yesterday' or YYYY-MM-DD"}
         start = datetime.combine(d, datetime.min.time()).astimezone(); end = start + timedelta(days=1)
         ss = [s for s in sessions.build(self._spans(start - timedelta(hours=12), end + timedelta(hours=12))) if start <= s['start'] < end]
-        return {'day': d.isoformat(), 'sessions': [_session_dict(s) for s in ss],
-                'total_active': sessions.fmt_dur(sum(s['active'] for s in ss)),
-                'note': 'Activity history is kept for 30 days.' if not ss else None}
+        out = {'day': d.isoformat(), 'sessions': [_session_dict(s) for s in ss],
+               'total_active': sessions.fmt_dur(sum(s['active'] for s in ss)),
+               'note': 'Activity history is kept for 30 days.' if not ss else None}
+        away = phone.day(self.db_path, start, end)
+        if away: out['away'] = away          # from the phone, while the laptop was closed
+        return out
 
     def pc_health(self, hours=3):
         since = datetime.now(timezone.utc) - timedelta(hours=hours)

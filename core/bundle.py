@@ -11,7 +11,7 @@ FROZEN = bool(getattr(sys, 'frozen', False))
 
 # Everything the packaged core needs at run time (the self-test checks the build carries all of it).
 MODULES = ('actions', 'ai_engine', 'ai_ui', 'app_update', 'assistant', 'chat_server', 'comments', 'context', 'files',
-           'habits', 'health', 'mcp_server', 'memory', 'orb', 'orb_render', 'routines', 'screen', 'sessions', 'theme',
+           'habits', 'health', 'mcp_server', 'memory', 'orb', 'orb_render', 'phone', 'routines', 'screen', 'sessions', 'theme',
            'titles', 'tray', 'ui_helpers', 'version', 'psutil', 'sqlite3', 'ctypes', 'json', 'urllib.request')
 FILES = ('chat.html', 'jarvis_active.ico', 'jarvis_paused.ico')
 

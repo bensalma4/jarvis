@@ -189,7 +189,7 @@ class Notes:
 
 
 class McpServer:
-    COMMANDS = ('open', 'quit', 'update', 'answer')
+    COMMANDS = ('open', 'quit', 'update', 'answer', 'phone_events', 'memory_items')
 
     def __init__(self, bridge, token, port=DEFAULT_PORT, version='0', command=None, busy=None):
         """command(name, data) -> bool: things the JARVIS app asks of the core (open a window, quit).
@@ -267,10 +267,12 @@ class McpServer:
                     name = route.rsplit('/', 1)[-1]
                     if name not in McpServer.COMMANDS: return self._send(405, {'error': 'GET only'}, {'Allow': 'GET'})
                     n = int(self.headers.get('Content-Length') or 0)
-                    try: data = json.loads(self.rfile.read(n)) if 0 < n <= 10_000 else {}
+                    cap = MAX_BODY if name == 'phone_events' else 10_000
+                    try: data = json.loads(self.rfile.read(n)) if 0 < n <= cap else {}
                     except ValueError: data = {}
-                    ok = bool(srv.command(name, data if isinstance(data, dict) else {}))
-                    return self._send(200 if ok else 400, {'ok': ok})
+                    r = srv.command(name, data if isinstance(data, dict) else {})
+                    if isinstance(r, (dict, list)): return self._send(200, {'ok': True, 'result': r})
+                    return self._send(200 if r else 400, {'ok': bool(r)})
                 n = int(self.headers.get('Content-Length') or 0)
                 if n <= 0 or n > MAX_BODY: return self._send(400, {'error': 'bad body size'})
                 try: msg = json.loads(self.rfile.read(n))

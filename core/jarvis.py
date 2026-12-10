@@ -15,7 +15,7 @@ from version import VERSION
 import titles, sessions, health, assistant, context, chat_server, screen, actions, routines, files
 import memory as memmod
 import orb as orbmod
-import mcp_server, app_update, comments, bundle
+import mcp_server, app_update, comments, bundle, phone
 import queue
 import ai_engine as eng
 import webbrowser
@@ -1283,6 +1283,12 @@ class App:
             self.ui_queue.put(lambda:self.update_tick(force=True)); return True
         if name=='answer':
             return self.mcp.notes.answer(data.get('id'),bool(data.get('yes')))
+        if name=='phone_events':                                  # what the phone saw while the laptop was away
+            n=phone.store(self.memory.db_path,data.get('events'))
+            if n: log.info('Phone: %d new events',n)
+            return {'added':n}
+        if name=='memory_items':                                  # for the phone: what JARVIS has learned (read-only there)
+            return {'items':[{'kind':r['kind'],'text':r['text']} for r in self.memory.items(include_stale=False)]}
         return False
 
     def watch_link(self):

@@ -55,10 +55,10 @@ class PhoneEvents(unittest.TestCase):
         self.db = os.path.join(tempfile.mkdtemp(), 'j.db')
 
     def test_store_once_and_read_a_day(self):
-        ev = [{'id': 'p1:1', 'kind': 'stay', 'start': iso(T0), 'end': iso(T0 + timedelta(hours=2)), 'place': 'Office',
+        ev = [{'id': 'a1:1', 'kind': 'stay', 'start': iso(T0), 'end': iso(T0 + timedelta(hours=2)), 'place': 'Office',
                'lat': 32.08, 'lon': 34.78},
-              {'id': 'p1:2', 'kind': 'note', 'start': iso(T0 + timedelta(hours=3)), 'text': 'Call the broker about margin'},
-              {'id': 'p1:3', 'kind': 'chat', 'start': iso(T0 + timedelta(hours=4)), 'text': 'Asked about gold news'}]
+              {'id': 'a1:2', 'kind': 'note', 'start': iso(T0 + timedelta(hours=3)), 'text': 'Call the broker about margin'},
+              {'id': 'a1:3', 'kind': 'chat', 'start': iso(T0 + timedelta(hours=4)), 'text': 'Asked about gold news'}]
         self.assertEqual(phone.store(self.db, ev), 3)
         self.assertEqual(phone.store(self.db, ev), 0, 'applied once')
         day = phone.day(self.db, T0 - timedelta(hours=1), T0 + timedelta(hours=23))
@@ -70,9 +70,9 @@ class PhoneEvents(unittest.TestCase):
 
     def test_bad_events_are_dropped(self):
         bad = [{'id': 'x', 'kind': 'stay', 'start': iso(T0)},                       # id not device:seq
-               {'id': 'p1:9', 'kind': 'photo', 'start': iso(T0)},                   # unknown kind
-               {'id': 'p1:10', 'kind': 'note', 'start': 'yesterday', 'text': 'x'},  # not a time
-               {'id': 'p1:11', 'kind': 'note', 'start': iso(T0), 'text': 'x' * 2001},
+               {'id': 'a1:9', 'kind': 'photo', 'start': iso(T0)},                   # unknown kind
+               {'id': 'a1:10', 'kind': 'note', 'start': 'yesterday', 'text': 'x'},  # not a time
+               {'id': 'a1:11', 'kind': 'note', 'start': iso(T0), 'text': 'x' * 2001},
                'not a dict']
         self.assertEqual(phone.store(self.db, bad), 0)
         self.assertEqual(phone.store(self.db, None), 0)
