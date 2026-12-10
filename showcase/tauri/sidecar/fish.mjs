@@ -18,7 +18,9 @@ export const FISH_CHOICES = [
 ];
 // Roamie's own voice (the default look); JARVIS's is in sidekick.mjs LOOKS.
 export const DEFAULT_VOICE = '2680da81de8348a68e1f4dbaa79272f1';
-export const RATE = 44100;
+// 24 kHz PCM (JARVIS build): half the bytes of 44.1 kHz for speech that sounds the same, so a weak phone hotspot keeps
+// up instead of the voice starting late and breaking up (~384 kbit/s instead of ~706). Fish takes 8/16/24/32/44.1 kHz.
+export const RATE = 24000;
 // A voice the user picked on fish.audio (#133): its 32-character ID, or a fish.audio link with one in it. null if neither.
 export function fishVoiceId(s) {
   const t = String(s ?? '').trim();

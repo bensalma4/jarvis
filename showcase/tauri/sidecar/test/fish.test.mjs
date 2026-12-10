@@ -11,6 +11,8 @@ assert.deepEqual(decode(encode({ event: 'audio', audio: bin })), { event: 'audio
 assert.deepEqual(decode(encode(new Uint8Array(70000))).length, 70000);
 assert.throws(() => decode(new Uint8Array([0xa5, 0x61])), /truncated/);
 assert.equal(startRequest('v').format, 'pcm');
+// 24 kHz: half the bytes of 44.1 kHz for the same speech, so a weak phone hotspot keeps up (Ben, Dec 2026).
+assert.equal(startRequest('v').sample_rate, 24000);
 assert.equal(startRequest('v').latency, 'balanced');
 assert.equal(startRequest('v').prosody.normalize_loudness, false, 'normalizing flattens a whisper and a shout to one level');
 

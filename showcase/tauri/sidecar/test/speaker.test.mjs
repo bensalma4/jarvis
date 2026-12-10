@@ -35,7 +35,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const v = made[0];
   assert.equal(v.model, 'drama-3'); assert.deepEqual(v.said, ['Hi.']); assert.ok(v.ended);
   v.onAudio(new Uint8Array([1, 0, 2, 0]));
-  assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, rate: 44100, pcm: Buffer.from([1, 0, 2, 0]).toString('base64') });
+  assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, rate: 24000, pcm: Buffer.from([1, 0, 2, 0]).toString('base64') });
   v.onEnd();
   assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, end: true, chars: 3 }, 'a whole reply says how much it said');
 }
@@ -98,7 +98,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const r = sp.start(), n = made.length;
   assert.equal(r.beat(), true);
   const played = out.at(-1);
-  assert.deepEqual({ ...played, pcm: undefined }, { kind: 'speech', id: r.id, rate: 44100, pcm: undefined });
+  assert.deepEqual({ ...played, pcm: undefined }, { kind: 'speech', id: r.id, rate: 24000, pcm: undefined });
   assert.ok(BEATS.some((_, i) => played.pcm === Buffer.from([i, 0]).toString('base64')), 'one of the made beats');
   assert.equal(made.length, n, 'no extra socket for the beat');
   assert.deepEqual(made.at(-1).said, [], 'the beat came from the cache, not the live socket');
@@ -213,7 +213,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const r4 = sp.start(); r4.say('Hi.');
   assert.equal(made.at(-1).model, 'drama-3');
   made.at(-1).onAudio(new Uint8Array([1, 0]));
-  assert.equal(out.at(-1).rate, 44100);
+  assert.equal(out.at(-1).rate, 24000);
 }
 { // A Fish account check still out when the service changes says nothing about Gemini's model.
   let answer;
