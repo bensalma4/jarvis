@@ -23,6 +23,7 @@
     "@kenkaiiii/gg-ai": "5.109.0",
     "@kenkaiiii/gg-core": "5.109.0",
     "@kenkaiiii/ggcoder": "5.109.0",
+    "qrcode-generator": "2.0.4",
     "zod": "4.6.7"
   },
   "devDependencies": {

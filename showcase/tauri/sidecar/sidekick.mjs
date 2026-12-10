@@ -33,6 +33,8 @@ import { briefNote } from './brief.mjs';
 import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions, startBlock } from './focus.mjs';
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
+import { findGateway, exchange, makePairing, pairingQr } from './phonelink.mjs';
+import { phonePass } from './phonesync.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream } from './reply.mjs';
 import { downloadModel, isReady, modelDir, sizeLabel, totalBytes } from './voicemodel.mjs';
@@ -78,6 +80,7 @@ let onboarding = false;
 let focusBlock = null, focusTimer = null; // focus mode (below)
 let firedReminders = []; // [{ id, at }]: what went off lately, so "snooze" alone knows which (snooze.mjs)
 let syncInfo = { at: null, error: null }, syncing = null, syncSoonTimer = null, syncKey = null, syncAllowOnce = false; // memory sync (below)
+let phonePairing = null, phoneKey = null, phoneBusy = null, phoneAllowOnce = false, phoneLast = '', phoneBad = 0; // the phone (below)
 let intro = null; // the get-to-know-you chat, while it's on
 // The get-to-know-you chat runs in the guide window: its replies and voice go there, not to the desktop.
 // A reply's voice keeps going where it started, even after the chat ends mid-sentence; "stop" goes to both.
@@ -2212,6 +2215,39 @@ async function syncPass() {
 }
 setInterval(() => syncPass(), 60_000);
 if (config.syncDir) setTimeout(() => syncPass(), 5000);
+// ---------- the phone (phonelink.mjs, phonesync.mjs; JARVIS build) ----------
+// Paired by a QR in the panel; then a pass every minute while this PC is on the phone's hotspot.
+const PHONE_KEY = 'jarvis-phone-key', PHONE_STATE = path.join(STORE_DIR, 'phone-sync-state.json');
+const runText = (cmd, args) => new Promise((ok, no) => execFile(cmd, args, { timeout: 4000, windowsHide: true }, (e, out) => (e ? no(e) : ok(String(out)))));
+async function phoneRun() {
+  if (!config.phone?.laptop || phoneBusy) return phoneBusy;
+  phoneBusy = (async () => {
+    if (!phoneKey) phoneKey = await secrets.get(PHONE_KEY).catch(() => null);
+    if (!phoneKey) { config.phone.status = 'no key on this computer: pair again'; return; }
+    const r = await phonePass({
+      pairing: { laptop: config.phone.laptop, key: phoneKey, phone: config.phone.phone || undefined }, ack: config.phone.ack ?? 0,
+      allowOnce: phoneAllowOnce, log: logLine,
+      findGateway: () => findGateway({ run: runText }), exchange: (o) => exchange(o),
+      snapshot: () => syncSnapshot(), readState: () => readJson(PHONE_STATE), writeState: (s) => writeJson(PHONE_STATE, s),
+      apply: async (res, basis) => {
+        await fs.copyFile(path.join(STORE_DIR, 'memory.json'), path.join(STORE_DIR, 'memory.before-sync.json')).catch(() => {});
+        const ok = await applySynced(res, basis); if (ok) { menu(); scheduleReminders(); } return ok;
+      },
+      sendEvents: async (events) => !!(await jarvisLink?.request('phone_events', { events })),
+      learned: async () => (await jarvisLink?.request('memory_items'))?.items ?? [],
+      setAck: (n) => { config.phone.ack = n; }, setPhone: (id, name) => { config.phone.phone = id; config.phone.name = name; },
+    });
+    phoneAllowOnce = false;
+    phoneBad = r.status === 'error' ? phoneBad + 1 : 0;           // a reply that won't open, three times: pair again
+    if (phoneBad >= 3) r.status = 'pairing needs renewing: unpair and pair again';
+    if (r.status !== phoneLast) { logLine('phone_probe', { status: r.status, error: r.error }); phoneLast = r.status; }
+    config.phone.status = r.status; if (r.status === 'ok') config.phone.at = Date.now();
+    saveConfig();
+  })().catch((e) => logLine('phone_sync', { error: String(e?.message ?? e).slice(0, 80) })).finally(() => { phoneBusy = null; panel(); });
+  return phoneBusy;
+}
+setInterval(() => phoneRun(), 60_000);
+if (config.phone?.laptop) setTimeout(() => phoneRun(), 8000);
 // ---------- game mode (roamies/sidebar.js) ----------
 // While a game fills the screen, the Roamie and its cards move to a panel at the screen's edge. macOS already knows when
 // a fullscreen game is in front (fullscreen.rs), so the overlay only needs the setting from here. On Windows, the front
@@ -2421,7 +2457,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewSpec, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewSpec, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, phone: { paired: !!config.phone?.laptop, name: config.phone?.name ?? '', at: config.phone?.at ?? null, status: config.phone?.status ?? '', qr: phonePairing ? pairingQr(phonePairing) : null }, gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -2759,6 +2795,21 @@ async function onMenu(id, via) {
     say(syncInfo.error ? `I couldn't sync there: ${syncInfo.error}` : 'Syncing. Set up the same folder on your other computer and your reminders and memory follow you.', syncInfo.error ? 'concerned' : 'happy');
   }
   else if (id === 'syncallow') { syncAllowOnce = true; await syncPass().catch(() => {}); }
+  else if (id === 'phonepair') {
+    if (!config.syncDevice) { config.syncDevice = newDevice(); }
+    phonePairing = makePairing({ device: config.syncDevice, name: os.hostname() });
+    try { await secrets.set(PHONE_KEY, phonePairing.key); } catch { phonePairing = null; return say("I couldn't keep the pairing key safe on this computer, so I didn't pair. Try again in a moment.", 'concerned'); }
+    phoneKey = phonePairing.key;
+    config.phone = { laptop: config.syncDevice, phone: '', name: '', at: null, ack: 0, status: 'waiting for the phone' }; saveConfig();
+    setTimeout(() => { phonePairing = null; panel(); }, 10 * 60_000);   // the QR shows for 10 minutes
+  }
+  else if (id === 'phonecancel') { phonePairing = null; }
+  else if (id === 'phonesync') { phoneAllowOnce = config.phone?.status === 'paused'; await phoneRun(); }
+  else if (id === 'phoneunpair') {
+    phonePairing = null; phoneKey = null; await secrets.delete(PHONE_KEY).catch(() => {});
+    config.phone = null; saveConfig(); await fs.rm(PHONE_STATE, { force: true }).catch(() => {});
+    say('Unpaired the phone. Nothing more goes to it from here.', 'happy');
+  }
   else if (id === 'syncstop') { config.syncDir = ''; syncKey = null; syncAllowOnce = false; if (config.syncKeySaved) { await secrets.delete(SYNC_KEY).catch(() => {}); config.syncKeySaved = false; } saveConfig(); syncInfo = { at: null, error: null }; menu(); say('Stopped syncing. Everything stays on this computer, and the folder copy is left as it was.', 'happy'); }
   else if (id === 'gamemode' && HANDS_OK) { config.gameSidebar = config.gameSidebar === false; saveConfig(); menu(); gameModeTick().catch(() => {}); }
   else if (/^volume:\d{1,3}$/.test(id)) { config.volume = Math.min(100, Number(id.slice(7))); saveConfig(); ui({ kind: 'volume', v: volumeNow() / 100 }); menu(); }

@@ -2,6 +2,7 @@
 // The phone listens on PORT; the laptop only connects out. Every message is AES-256-GCM (sync.mjs seal) with the
 // pairing key, bound to the sender's id, time-stamped and with a one-time nonce, so a copy can't be replayed.
 import { randomBytes } from 'node:crypto';
+import qrcode from 'qrcode-generator';
 import { seal, unseal } from './sync.mjs';
 
 export const PORT = 47833;
@@ -88,4 +89,10 @@ export async function exchange({ host, port = PORT, msg, timeout = 4000, fetchIm
     if (e?.name === 'TimeoutError' || code === 'ETIMEDOUT' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return { status: 'unreachable' };
     return { status: 'error', error: String(code ?? e?.message ?? e).slice(0, 80) };
   }
+}
+
+/** The pairing as a QR (SVG data URL) for the panel. */
+export function pairingQr(p) {
+  const qr = qrcode(0, 'M'); qr.addData(pairingText(p)); qr.make();
+  return `data:image/svg+xml;base64,${Buffer.from(qr.createSvgTag({ cellSize: 6, margin: 4, scalable: true })).toString('base64')}`;
 }

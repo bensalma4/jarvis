@@ -1065,7 +1065,16 @@
         state.sync ? el('div', { className: 'setting' },
           el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory with your other computer' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
           state.sync.dir ? [state.sync.paused ? link('Sync anyway', () => act('syncallow'), { k: 'syncallow', danger: true, aria: 'Sync anyway, removing those items on every computer' }) : null,
-            link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })) : null),
+            link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })) : null,
+        state.phone ? el('div', { className: 'setting' },
+          el('span', {}, 'Phone', el('small', { textContent: state.phone.qr ? 'Scan this with JARVIS on your phone (shows for 10 minutes)'
+            : !state.phone.paired ? 'Pair your phone: it syncs over its hotspot, nothing goes through a server'
+            : `${state.phone.name || 'Paired'} · ${state.phone.status === 'ok' && state.phone.at ? `synced ${new Date(state.phone.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : state.phone.status === 'away' ? 'not on its hotspot' : state.phone.status === 'refused' ? 'phone found, JARVIS not running there' : state.phone.status || 'waiting'}` }),
+            state.phone.qr ? el('img', { src: state.phone.qr, alt: 'Pairing code for the phone', style: 'width:180px;height:180px;display:block;margin-top:8px;background:#fff;border-radius:8px' }) : null),
+          state.phone.qr ? link('Cancel', () => act('phonecancel'), { k: 'phonecancel', aria: 'Hide the pairing code' })
+            : state.phone.paired ? el('span', { className: 'links' }, link('Sync now', () => act('phonesync'), { k: 'phonesync', aria: 'Sync with the phone now' }),
+              link('Unpair', () => act('phoneunpair'), { k: 'phoneunpair', danger: true, aria: 'Unpair the phone' }))
+            : link('Pair', () => act('phonepair'), { k: 'phonepair', aria: 'Pair a phone' })) : null),
     ];
   }
   // Who made Roamies: Ken, live (he's drawn like the looks but isn't one), and where to find him.
