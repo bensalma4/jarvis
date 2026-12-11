@@ -65,18 +65,21 @@ jobs:
             python3 ../../../ci/sign_gradle.py .
             echo "mode=release" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::No PHONE_KEYSTORE_* secrets: building a debug-signed APK (updates need uninstalling first)."
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            # No lasting key yet: a key for this build only. The APK is a normal (small) release build, but the next
+            # build will have another key, so updating means uninstalling this one first.
+            echo "::warning::No PHONE_KEYSTORE_* secrets: signed with a one-build key (updates need uninstalling first)."
+            pw=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$RUNNER_TEMP/phone.jks" -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias once -storepass "$pw" -keypass "$pw" -dname "CN=JARVIS phone (one build)" >/dev/null
+            printf 'keyAlias=once\npassword=%s\nstoreFile=%s\n' "$pw" "$RUNNER_TEMP/phone.jks" > keystore.properties
+            python3 ../../../ci/sign_gradle.py .
+            echo "mode=one-build key" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build APK
         working-directory: showcase/phone
         run: |
-          if [ "${{ steps.sign.outputs.mode }}" = release ]; then
-            npm run tauri -- android build --apk --target aarch64 --ci
-          else
-            npm run tauri -- android build --apk --target aarch64 --debug --ci
-          fi
+          npm run tauri -- android build --apk --target aarch64 --ci
           apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
           echo "APK: $apk"; ls -la "$apk"
           cp "$apk" "$RUNNER_TEMP/JARVIS-phone.apk"
