@@ -408,6 +408,16 @@ with tempfile.TemporaryDirectory() as d:
     import context as _cx                                   # (an earlier check put a fake timeline on app.ctx)
     assert [e['text'] for e in _cx.Context(app, app.memory.db_path).timeline('today').get('away', [])] == ['Call the broker']
     assert isinstance(app.app_command('memory_items', {})['items'], list)
+    # the installer must not be a child of jarvis-core: the installer stops jarvis-core first, and a child would go
+    # with it (every update from Dec 3 to Dec 10 closed itself that way). It starts through cmd's start, which exits.
+    with patch.object(jarvis.sys, 'platform', 'win32'), patch.object(jarvis.subprocess, 'Popen') as po, \
+         patch.object(jarvis.os, 'startfile', create=True) as sf:
+        app.run_installer({'tag': 'jarvis-build-99', 'title': 'JARVIS build 99'}, r'C:\Users\x\updates\JARVIS_0.9.9_x64-setup.exe')
+    assert not sf.called, 'not started by jarvis-core itself'
+    args, kw = po.call_args
+    assert args[0][:4] == ['cmd.exe', '/c', 'start', '""'] and args[0][4].endswith('setup.exe'), args
+    assert kw.get('close_fds') and kw.get('creationflags', 0) & 0x08000000, kw
+    app.store.put('app_installed_tag', ''); app.insight.config(text='')       # as before, for the update checks below
     app.tell('JARVIS is up to date.'); assert app.mcp.notes.items[-1]['section'] == 'INFO' and app.mcp.notes.items[-1]['text'] == 'JARVIS is up to date.'
     app.comments_window(); r.update(); assert 'comments' in app._windows and app._windows['comments'].winfo_exists()
     # "not relevant" by voice to one routine idea: that idea is dismissed (it won't come back), not the whole kind

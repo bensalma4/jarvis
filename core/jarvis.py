@@ -1378,7 +1378,10 @@ class App:
 
     def run_installer(self,rel,path):
         try:
-            if sys.platform=='win32': os.startfile(str(path))
+            # Not as jarvis-core's child: the installer stops jarvis-core first (taskkill), and an older installer did
+            # so with /T, which also stopped the installer itself. cmd's start launches it and exits at once.
+            if sys.platform=='win32':
+                subprocess.Popen(['cmd.exe','/c','start','""',str(path)],close_fds=True,creationflags=0x08000000)
             else: log.info('Installer ready at %s (not Windows: not run)',path)
         except OSError as e:
             self.tell(f'Could not start the installer ({e}).'); return

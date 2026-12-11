@@ -1,14 +1,25 @@
 ; JARVIS installer hooks (Tauri NSIS). The JARVIS core (jarvis-core.exe, shipped in $INSTDIR\jarvis-core) runs as
-; its own process beside the app: stop it before its files are replaced or removed. The app itself is closed by the
-; installer's own running-app check. Memory, settings and the key live in %LOCALAPPDATA%\JarvisPilot: untouched.
+; its own process beside the app: stop it before its files are replaced or removed. The app itself (roamies.exe) is
+; closed by the installer's own running-app check; its helpers can outlive it and keep their files locked, so they
+; are stopped too, by exact name. Memory, settings and the key live in %LOCALAPPDATA%\JarvisPilot: untouched.
+;
+; Never taskkill /T here: the update is started by jarvis-core, so this installer can be one of its child processes,
+; and /T stopped the installer itself before it copied anything (every in-app update from Dec 3 to Dec 10, 2026).
+
+!macro JARVIS_STOP_ALL
+  nsExec::Exec 'taskkill /F /IM jarvis-core.exe'
+  nsExec::Exec 'taskkill /F /IM roamies-node.exe'
+  nsExec::Exec 'taskkill /F /IM roamies-voice.exe'
+  nsExec::Exec 'taskkill /F /IM roamies-hands.exe'
+  nsExec::Exec 'taskkill /F /IM roamies-overlay.exe'
+  Sleep 800
+!macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  nsExec::Exec 'taskkill /F /T /IM jarvis-core.exe'
-  Sleep 800
+  !insertmacro JARVIS_STOP_ALL
   RMDir /r "$INSTDIR\jarvis-core"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  nsExec::Exec 'taskkill /F /T /IM jarvis-core.exe'
-  Sleep 800
+  !insertmacro JARVIS_STOP_ALL
 !macroend
