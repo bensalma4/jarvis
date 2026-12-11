@@ -42,14 +42,14 @@ jobs:
           sed -i "s/\"version\": \"0.1.0\"/\"version\": \"0.1.${{ github.run_number }}\"/" showcase/phone/src-tauri/tauri.conf.json
           grep '"version"' showcase/phone/src-tauri/tauri.conf.json
 
+      # The CLI runs from showcase/phone (package.json): the Android build calls it back through npm.
       - name: Android project
-        working-directory: showcase/phone/src-tauri
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        working-directory: showcase/phone
         run: |
           echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-          npx --yes @tauri-apps/cli@2.12.6 icon ../icon.png
-          NDK_HOME="$ANDROID_NDK_LATEST_HOME" npx --yes @tauri-apps/cli@2.12.6 android init --ci
+          npm ci --no-audit --no-fund
+          npm run tauri -- icon icon.png
+          NDK_HOME="$ANDROID_NDK_LATEST_HOME" npm run tauri -- android init --ci
 
       - name: Signing
         id: sign
@@ -70,14 +70,14 @@ jobs:
           fi
 
       - name: Build APK
-        working-directory: showcase/phone/src-tauri
+        working-directory: showcase/phone
         run: |
           if [ "${{ steps.sign.outputs.mode }}" = release ]; then
-            npx --yes @tauri-apps/cli@2.12.6 android build --apk --target aarch64 --ci
+            npm run tauri -- android build --apk --target aarch64 --ci
           else
-            npx --yes @tauri-apps/cli@2.12.6 android build --apk --target aarch64 --debug --ci
+            npm run tauri -- android build --apk --target aarch64 --debug --ci
           fi
-          apk=$(find gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
           echo "APK: $apk"; ls -la "$apk"
           cp "$apk" "$RUNNER_TEMP/JARVIS-phone.apk"
 

@@ -2,3 +2,4 @@ core/target/
 src-tauri/target/
 src-tauri/gen/android/keystore.properties
 *.jks
+node_modules/
