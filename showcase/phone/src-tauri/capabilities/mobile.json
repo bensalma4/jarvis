@@ -1,0 +1,7 @@
+{
+  "identifier": "mobile",
+  "description": "Scanning the laptop's pairing QR with the camera.",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": ["barcode-scanner:default"]
+}

@@ -1,0 +1,91 @@
+name: JARVIS phone (Android)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      # Everything that must match the laptop: Rust core (boxes, pairing, server), the laptop's real pass against
+      # the phone's real server, and the page logic.
+      - name: Tests
+        run: |
+          (cd showcase/tauri/sidecar && npm ci --no-audit --no-fund)
+          (cd showcase/phone/core && cargo test --quiet && node tests/laptop_pass.mjs)
+          node showcase/phone/test/phone.test.mjs
+
+      - name: Version
+        run: |
+          sed -i "s/\"version\": \"0.1.0\"/\"version\": \"0.1.${{ github.run_number }}\"/" showcase/phone/src-tauri/tauri.conf.json
+          grep '"version"' showcase/phone/src-tauri/tauri.conf.json
+
+      - name: Android project
+        working-directory: showcase/phone/src-tauri
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          npx --yes @tauri-apps/cli@2.12.6 icon ../icon.png
+          NDK_HOME="$ANDROID_NDK_LATEST_HOME" npx --yes @tauri-apps/cli@2.12.6 android init --ci
+
+      - name: Signing
+        id: sign
+        working-directory: showcase/phone/src-tauri/gen/android
+        env:
+          KS: ${{ secrets.PHONE_KEYSTORE_B64 }}
+          PW: ${{ secrets.PHONE_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.PHONE_KEY_ALIAS }}
+        run: |
+          if [ -n "$KS" ] && [ -n "$PW" ] && [ -n "$ALIAS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/phone.jks"
+            printf 'keyAlias=%s\npassword=%s\nstoreFile=%s\n' "$ALIAS" "$PW" "$RUNNER_TEMP/phone.jks" > keystore.properties
+            python3 ../../../ci/sign_gradle.py .
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No PHONE_KEYSTORE_* secrets: building a debug-signed APK (updates need uninstalling first)."
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        working-directory: showcase/phone/src-tauri
+        run: |
+          if [ "${{ steps.sign.outputs.mode }}" = release ]; then
+            npx --yes @tauri-apps/cli@2.12.6 android build --apk --target aarch64 --ci
+          else
+            npx --yes @tauri-apps/cli@2.12.6 android build --apk --target aarch64 --debug --ci
+          fi
+          apk=$(find gen/android/app/build/outputs/apk -name '*.apk' | head -1)
+          echo "APK: $apk"; ls -la "$apk"
+          cp "$apk" "$RUNNER_TEMP/JARVIS-phone.apk"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="jarvis-phone-build-${{ github.run_number }}"
+          gh release create "$tag" "$RUNNER_TEMP/JARVIS-phone.apk" --target "${{ github.sha }}" \
+            --title "JARVIS phone build ${{ github.run_number }}" \
+            --notes "JARVIS on the phone (Android). Signed: ${{ steps.sign.outputs.mode }}. Open this page on the phone, download JARVIS-phone.apk and install it."

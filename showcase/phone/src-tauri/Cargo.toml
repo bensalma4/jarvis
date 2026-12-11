@@ -1,0 +1,22 @@
+[package]
+name = "jarvis-phone"
+version = "0.1.0"
+edition = "2021"
+description = "JARVIS on the phone (Android): the Tauri shell around jarvis-phone-core and the page in ../www."
+
+[lib]
+name = "jarvis_phone_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = [] }
+serde_json = "1"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+jarvis-phone-core = { path = "../core" }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-barcode-scanner = "2.4"
