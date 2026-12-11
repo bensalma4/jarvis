@@ -73,6 +73,9 @@ summaries are append-only events with ids `(device, seq)`, applied once. The cor
 - Phone: brain loop and tools with a fake Claude; stays detection with recorded location traces.
 - Real check (step 1): from Ben's laptop on the hotspot, confirm the gateway is the phone and a test listener on the
   phone answers on the port (Android hotspot clients reaching the phone is checked here, not assumed).
+  **Result (2026-12-11, build 22):** with Ben's laptop on his phone's hotspot, the first pass logged
+  `phone_probe {"status":"refused"}`: the phone answered at the gateway and refused the port because nothing listens
+  there yet. So a hotspot client reaches the phone; the design stands (phone listens, laptop connects out).
 
 ## Build order
 
