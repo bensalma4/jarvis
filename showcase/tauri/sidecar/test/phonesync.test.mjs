@@ -43,6 +43,15 @@ sent = []; ack = 0;
 r = await phonePass(deps({ sendEvents: async () => false }));
 assert.equal(ack, 0); assert.equal(r.status, 'ok');
 
+// the phone's app is in the background and can't answer in time: it says busy, and nothing is applied or acked
+{
+  let applies = 0; const busyAck = ack;
+  const fpBusy = await startFakePhone({ pairing, phone: 'beef', now: () => NOW, answer: (b) => (b.hello ? { phone: { device: 'beef' } } : { phone: { device: 'beef' }, busy: true }) });
+  const rb = await phonePass(deps({ exchange: (o) => exchange({ ...o, port: fpBusy.port }), apply: async () => { applies++; return true; } }));
+  assert.equal(rb.status, 'busy'); assert.equal(applies, 0); assert.equal(ack, busyAck);
+  fpBusy.close();
+}
+
 // memory goes out only after the paired phone said hello: a gateway that isn't it gets a hello and nothing more
 const bodies = [];
 const spy = (o) => { bodies.push(o.msg); return { status: 'error', error: 'UND_ERR_SOCKET' }; };

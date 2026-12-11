@@ -29,6 +29,7 @@ export async function phonePass(d) {
   try { ans = openReply({ key, phone: d.pairing.phone, nonce, msg: x.msg, now }); } catch (e) {
     d.log('phone_sync', { error: String(e.message).slice(0, 60) }); return { status: 'error', error: e.message };
   }
+  if (ans?.busy) return { status: 'busy' };              // the phone's app couldn't answer now (in the background): next time
   const remote = cleanRemote(ans.mem, now);
   const r = merge({ local: snap, state, remotes: remote ? [remote] : [], device: d.pairing.laptop, now });
   if (tooMuchGone(r) && !d.allowOnce) return { status: 'paused', removed: r.removed, known: r.known };

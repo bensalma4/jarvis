@@ -1,0 +1,57 @@
+// The phone's own state (JARVIS on the phone), kept in the page's storage: its id, memory (the laptop's format), what
+// the laptop's JARVIS learned, and events for the laptop (notes, chat summaries) until the laptop acks them.
+import { newDevice } from './syncmerge.mjs';
+
+const KEY = 'jarvis-phone-state';
+const hex = (n) => [...globalThis.crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export function load(storage) {
+  let s = null;
+  try { s = JSON.parse(storage.getItem(KEY) ?? 'null'); } catch { s = null; }
+  s = s && typeof s === 'object' ? s : {};
+  const st = {
+    device: /^[0-9a-f]{12}$/.test(s.device ?? '') ? s.device : newDevice(),
+    name: typeof s.name === 'string' && s.name ? s.name : 'Phone',
+    memory: { commitments: Array.isArray(s.memory?.commitments) ? s.memory.commitments : [], facts: Array.isArray(s.memory?.facts) ? s.memory.facts : [] },
+    mergeState: s.mergeState ?? undefined,
+    learned: Array.isArray(s.learned) ? s.learned : [],
+    events: Array.isArray(s.events) ? s.events : [],
+    seq: Number.isInteger(s.seq) ? s.seq : 0,
+    laptop: s.laptop ?? null,            // { id, name } once paired (the key stays in the app, not here)
+    lastSync: s.lastSync ?? null,
+  };
+  if (st.device !== s.device) save(storage, st);           // the phone's id is fixed from its first run
+  return st;
+}
+export const save = (storage, st) => storage.setItem(KEY, JSON.stringify(st));
+
+function event(st, kind, text, now, extra = {}) {
+  const t = String(text ?? '').trim().slice(0, 2000);
+  if (!t) return null;
+  st.seq += 1;
+  const e = { id: `${st.device}:${st.seq}`, kind, start: new Date(now).toISOString(), text: t, ...extra };
+  st.events.push(e);
+  return e;
+}
+export const addNote = (st, text, now = Date.now()) => event(st, 'note', text, now);
+export const addChatSummary = (st, text, now = Date.now()) => event(st, 'chat', text, now);
+
+export function addFact(st, text, now = Date.now()) {
+  const t = String(text ?? '').trim().slice(0, 500);
+  if (!t) return null;
+  const f = { id: `f${hex(6)}`, text: t, createdAt: now };
+  st.memory.facts.push(f);
+  return f;
+}
+export function addReminder(st, text, due, now = Date.now()) {
+  const t = String(text ?? '').trim().slice(0, 200);
+  if (!t) return null;
+  const c = { id: `c${hex(6)}`, text: t, due: Number.isFinite(due) ? due : null, createdAt: now, status: 'open', remindedAt: null, kind: 'reminder' };
+  st.memory.commitments.push(c);
+  return c;
+}
+export function setDone(st, id, now = Date.now()) {
+  const c = st.memory.commitments.find((x) => x.id === id);
+  if (c) { c.status = 'done'; c.doneAt = now; }
+  return c ?? null;
+}

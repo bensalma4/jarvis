@@ -1,0 +1,81 @@
+// The phone's page logic (www/state.mjs, sync.mjs, chat.mjs), and a full round with the laptop's real merge.
+// Run: node test/phone.test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { merge, cleanRemote } from '../../tauri/sidecar/syncmerge.mjs';
+const St = await import('../www/state.mjs');
+const Sy = await import('../www/sync.mjs');
+const Ch = await import('../www/chat.mjs');
+
+// the page's merge is the laptop's, byte for byte
+assert.equal(fs.readFileSync(new URL('../www/syncmerge.mjs', import.meta.url), 'utf8'),
+  fs.readFileSync(new URL('../../tauri/sidecar/syncmerge.mjs', import.meta.url), 'utf8'), 'www/syncmerge.mjs is a copy of sidecar/syncmerge.mjs');
+
+// ---- state ----
+const mem = new Map(); const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+const NOW = 1_800_000_000_000;
+let st = St.load(storage);
+assert.match(st.device, /^[0-9a-f]{12}$/); assert.equal(St.load(storage).device, st.device, 'the same id every time');
+const n1 = St.addNote(st, '  Call the broker about margin ', NOW);
+assert.deepEqual(n1, { id: `${st.device}:1`, kind: 'note', start: new Date(NOW).toISOString(), text: 'Call the broker about margin' });
+St.addNote(st, '', NOW); assert.equal(st.events.length, 1, 'an empty note is nothing');
+const f = St.addFact(st, 'Parks at the north lot', NOW);
+assert.match(f.id, /^f[0-9a-f]{12}$/);
+const c = St.addReminder(st, 'Pay the electricity bill', NOW + 3600e3, NOW);
+assert.equal(c.kind, 'reminder'); assert.equal(c.status, 'open'); assert.equal(c.due, NOW + 3600e3);
+St.save(storage, st); st = St.load(storage);
+assert.equal(st.memory.facts[0].text, 'Parks at the north lot'); assert.equal(st.events.length, 1);
+
+// ---- a sync from the laptop, with the laptop's real merge on its side ----
+const laptopLocal = { commitments: [{ id: 'c0a1', text: 'Send the invoice', status: 'open', createdAt: NOW - 9000, due: null, kind: 'commitment' }],
+  facts: [{ id: 'f0a1', text: 'Trades MGC in the London session', createdAt: NOW - 9000 }] };
+const L = merge({ local: laptopLocal, device: 'a1b2c3d4e5f6', name: 'Laptop', now: NOW });
+const reply = Sy.answerSync(st, { mem: L.out, learned: [{ kind: 'habit', text: 'Coffee at 9' }], ack: 0 }, NOW + 1000);
+assert.deepEqual(st.memory.facts.map((x) => x.id).sort(), ['f0a1', f.id].sort(), 'the laptop\'s fact is on the phone');
+assert.deepEqual(st.memory.commitments.map((x) => x.id).sort(), ['c0a1', c.id].sort());
+assert.deepEqual(st.learned, [{ kind: 'habit', text: 'Coffee at 9' }]);
+assert.deepEqual(reply.phone, { device: st.device, name: st.name });
+assert.deepEqual(reply.events.map((e) => e.id), [`${st.device}:1`]);
+// the laptop merges the phone's answer: it now has the phone's fact and reminder
+const back = merge({ local: laptopLocal, state: L.state, remotes: [cleanRemote(reply.mem, NOW + 2000)], device: 'a1b2c3d4e5f6', now: NOW + 2000 });
+assert.deepEqual(back.facts.map((x) => x.id).sort(), ['f0a1', f.id].sort());
+assert.deepEqual(back.commitments.map((x) => x.id).sort(), ['c0a1', c.id].sort());
+// next sync acks the note: the phone lets it go
+const r2 = Sy.answerSync(st, { mem: back.out, learned: [], ack: 1 }, NOW + 3000);
+assert.deepEqual(r2.events, []); assert.equal(st.events.length, 0);
+assert.deepEqual(st.learned, [{ kind: 'habit', text: 'Coffee at 9' }], 'an empty list from an older laptop keeps what the phone knows');
+// a deletion on the laptop arrives
+const gone = merge({ local: { commitments: back.commitments, facts: back.facts.filter((x) => x.id !== 'f0a1') }, state: back.state, device: 'a1b2c3d4e5f6', now: NOW + 4000 });
+Sy.answerSync(st, { mem: gone.out, learned: [], ack: 1 }, NOW + 5000);
+assert.deepEqual(st.memory.facts.map((x) => x.id), [f.id]);
+// junk from the laptop changes nothing
+const before = JSON.stringify(st.memory);
+Sy.answerSync(st, { mem: { version: 9, nonsense: true }, ack: 'x' }, NOW + 6000);
+assert.equal(JSON.stringify(st.memory), before);
+
+// ---- chat ----
+const sys = Ch.systemPrompt(st, NOW);
+assert.match(sys, /Coffee at 9/); assert.match(sys, /Parks at the north lot/); assert.match(sys, /Pay the electricity bill/);
+assert.match(sys, /laptop/i);
+const calls = [];
+const fakeClaude = async (body) => {
+  calls.push(body);
+  if (calls.length === 1) return { content: [{ type: 'text', text: 'Noted.' }, { type: 'tool_use', id: 't1', name: 'remember', input: { text: 'Likes espresso' } },
+    { type: 'tool_use', id: 't2', name: 'remind', input: { text: 'Call mom', in_minutes: 30 } },
+    { type: 'tool_use', id: 't3', name: 'note', input: { text: 'Idea: ICT checklist' } }], stop_reason: 'tool_use' };
+  return { content: [{ type: 'text', text: 'Done: saved it, and I\'ll remind you at 10:30.' }], stop_reason: 'end_turn' };
+};
+const out = await Ch.chat(st, [{ role: 'user', content: 'remember I like espresso, remind me to call mom in 30 min, and note an ICT checklist idea' }], { claude: fakeClaude, now: NOW });
+assert.equal(out.text, 'Done: saved it, and I\'ll remind you at 10:30.');
+assert.ok(st.memory.facts.some((x) => x.text === 'Likes espresso'));
+assert.ok(st.memory.commitments.some((x) => x.text === 'Call mom' && x.due === NOW + 30 * 60e3 && x.kind === 'reminder'));
+assert.ok(st.events.some((e) => e.kind === 'note' && e.text === 'Idea: ICT checklist'));
+assert.equal(calls[0].model, 'claude-haiku-5-5'); assert.deepEqual(calls[0].tools.map((t) => t.name).sort(), ['note', 'remember', 'remind']);
+assert.equal(calls[1].messages.at(-1).content.length, 3, 'one result per tool');
+assert.ok(st.events.some((e) => e.kind === 'chat'), 'a short summary of the chat goes to the laptop');
+// a tool loop never runs away
+let n = 0;
+const loop = async () => { n++; return { content: [{ type: 'tool_use', id: `x${n}`, name: 'note', input: { text: `n${n}` } }], stop_reason: 'tool_use' }; };
+await Ch.chat(st, [{ role: 'user', content: 'x' }], { claude: loop, now: NOW });
+assert.ok(n <= Ch.MAX_ROUNDS);
+console.log('phone page tests: passed');

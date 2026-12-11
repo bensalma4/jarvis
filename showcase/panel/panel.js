@@ -1069,7 +1069,7 @@
         state.phone ? el('div', { className: 'setting' },
           el('span', {}, 'Phone', el('small', { textContent: state.phone.qr ? 'Scan this with JARVIS on your phone (shows for 10 minutes)'
             : !state.phone.paired ? 'Pair your phone: it syncs over its hotspot, nothing goes through a server'
-            : `${state.phone.name || 'Paired'} · ${state.phone.status === 'ok' && state.phone.at ? `synced ${new Date(state.phone.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : state.phone.status === 'away' ? 'not on its hotspot' : state.phone.status === 'refused' ? 'phone found, JARVIS not running there' : state.phone.status || 'waiting'}` }),
+            : `${state.phone.name || 'Paired'} · ${state.phone.status === 'ok' && state.phone.at ? `synced ${new Date(state.phone.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : state.phone.status === 'away' ? 'not on its hotspot' : state.phone.status === 'refused' ? 'phone found, JARVIS not running there' : state.phone.status === 'busy' ? 'JARVIS on the phone is in the background: open it to sync' : state.phone.status || 'waiting'}` }),
             state.phone.qr ? el('img', { src: state.phone.qr, alt: 'Pairing code for the phone', style: 'width:180px;height:180px;display:block;margin-top:8px;background:#fff;border-radius:8px' }) : null),
           state.phone.qr ? link('Cancel', () => act('phonecancel'), { k: 'phonecancel', aria: 'Hide the pairing code' })
             : state.phone.paired ? el('span', { className: 'links' }, link('Sync now', () => act('phonesync'), { k: 'phonesync', aria: 'Sync with the phone now' }),
