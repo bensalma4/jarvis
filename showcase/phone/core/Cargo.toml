@@ -1,0 +1,11 @@
+[package]
+name = "jarvis-phone-core"
+version = "0.1.0"
+edition = "2021"
+description = "JARVIS on the phone: the parts that must match the laptop byte for byte (sealed boxes, pairing, the sync server)."
+
+[dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+serde_json = "1"
+getrandom = "0.2"

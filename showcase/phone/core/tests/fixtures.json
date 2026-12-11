@@ -1,0 +1,55 @@
+{
+ "key": "AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09o=",
+ "now": 1800000000000,
+ "laptop": "a1b2c3d4e5f6",
+ "pairing": "jarvis-pair:eyJ2IjoxLCJsYXB0b3AiOiJhMWIyYzNkNGU1ZjYiLCJuYW1lIjoiQmVuLUxhcHRvcCIsImtleSI6IkFRZ1BGaDBrS3pJNVFFZE9WVnhqYW5GNGY0YU5sSnVpcWJDM3ZzWE0wOW89In0",
+ "boxes": [
+  {
+   "aad": "laptop:a1b2c3d4e5f6",
+   "value": {
+    "hello": true
+   },
+   "box": {
+    "iv": "9K9I0DfHf4QID6cD",
+    "tag": "3bhGlCPqLZDpKua+0hCtWQ==",
+    "data": "5SfTkakrWo2ettCYNsM="
+   }
+  },
+  {
+   "aad": "x",
+   "value": {
+    "text": "שלום עולם ✓",
+    "n": [
+     1,
+     2.5,
+     null
+    ],
+    "deep": {
+     "a": ""
+    }
+   },
+   "box": {
+    "iv": "svf+rEzlCTAynqBU",
+    "tag": "iD9mZtszlOw0Ee6UH94Cow==",
+    "data": "ReMbTKX39fQX5KSTZHdmt4FqoE/KL0gBS3WkZFcy/ehGOhzXYzLzyqm66YwqSsQpI6IFMYuACK/H8Rk4FbWOHqI="
+   }
+  }
+ ],
+ "request": {
+  "laptop": "a1b2c3d4e5f6",
+  "box": {
+   "iv": "UEVc3+q3Iz5LptX6",
+   "tag": "YrgiTCM5M05RLI/nS5I5Yw==",
+   "data": "sEs1oLsUhePeq8pPN/f6pmVtooy1S/Tmj2XwDCZeAou8RZvu8G1rK5XdqWrEa2ogCSBISgVFUKC6NulfbGSedMIIFeRePH4ngRgg"
+  }
+ },
+ "requestNonce": "feedfacecafe0001",
+ "reply": {
+  "phone": "0a0b0c0d0e0f",
+  "box": {
+   "iv": "DbmfKCLHlWhQUtqH",
+   "tag": "/t7+U3xWpDKTHFtPElR4yA==",
+   "data": "LcCoI9g0qSLMV7TnZEi95EXNDEywQ9kuXLHwhhU9PDuJopjXO1sJr7Q6uHIfdsdk6sKQZQ=="
+  }
+ }
+}
