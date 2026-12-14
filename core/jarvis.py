@@ -1389,12 +1389,13 @@ class App:
 
     def run_installer(self,rel,path):
         try:
-            # Not as jarvis-core's child: the installer stops jarvis-core first (taskkill), and an older installer did
-            # so with /T, which also stopped the installer itself. cmd's start launches it and exits at once.
+            # The installer stops jarvis-core first (taskkill by name, never /T), so it runs detached from us.
+            # Started directly: through cmd's start the '""' title became \"\" on the command line and Windows
+            # answered "Windows cannot find '\\'" (builds 22-26: no in-app update ever ran).
+            # /P passive: progress bar only, no pages or questions (it closes the running app itself);
+            # /UPDATE: an update of what's installed; /R: start JARVIS again when it's done
             if sys.platform=='win32':
-                # /P passive: progress bar only, no pages or questions (it closes the running app itself);
-                # /UPDATE: an update of what's installed; /R: start JARVIS again when it's done
-                subprocess.Popen(['cmd.exe','/c','start','""',str(path),'/P','/UPDATE','/R'],close_fds=True,creationflags=0x08000000)
+                subprocess.Popen([str(path),'/P','/UPDATE','/R'],close_fds=True,creationflags=0x00000008|0x00000200)   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
             else: log.info('Installer ready at %s (not Windows: not run)',path)
         except OSError as e:
             self.tell(f'Could not start the installer ({e}).'); return

@@ -413,11 +413,12 @@ with tempfile.TemporaryDirectory() as d:
     with patch.object(jarvis.sys, 'platform', 'win32'), patch.object(jarvis.subprocess, 'Popen') as po, \
          patch.object(jarvis.os, 'startfile', create=True) as sf:
         app.run_installer({'tag': 'jarvis-build-99', 'title': 'JARVIS build 99'}, r'C:\Users\x\updates\JARVIS_0.9.9_x64-setup.exe')
-    assert not sf.called, 'not started by jarvis-core itself'
+    assert not sf.called
     args, kw = po.call_args
-    assert args[0][:4] == ['cmd.exe', '/c', 'start', '""'] and args[0][4].endswith('setup.exe'), args
-    assert args[0][5:] == ['/P', '/UPDATE', '/R'], 'no installer pages or questions; JARVIS starts again after'
-    assert kw.get('close_fds') and kw.get('creationflags', 0) & 0x08000000, kw
+    assert args[0][0].endswith('setup.exe') and args[0][1:] == ['/P', '/UPDATE', '/R'], args   # no pages or questions; JARVIS starts again
+    # what Windows gets: no cmd, no quote characters to escape (cmd's start '""' became \"\" -> "cannot find '\\'")
+    line = jarvis.subprocess.list2cmdline(args[0]); assert 'cmd' not in line.lower() and '"' not in line, line
+    assert kw.get('close_fds') and kw.get('creationflags', 0) & 0x00000008 and kw['creationflags'] & 0x00000200, kw   # detached
     app.store.put('app_installed_tag', ''); app.insight.config(text='')       # as before, for the update checks below
     app.tell('JARVIS is up to date.'); assert app.mcp.notes.items[-1]['section'] == 'INFO' and app.mcp.notes.items[-1]['text'] == 'JARVIS is up to date.'
     app.comments_window(); r.update(); assert 'comments' in app._windows and app._windows['comments'].winfo_exists()
