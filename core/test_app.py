@@ -443,8 +443,16 @@ with tempfile.TemporaryDirectory() as d:
     r.deiconify(); r.update(); app.hide(); r.update(); app.refresh(); r.update(); assert r.state() == 'withdrawn', r.state()
     app.tray = real_tray
     assert app.update_next <= time.monotonic() + 31, 'linking brings the update check forward'
+    # the app went away (restarting, or the PC is going to sleep): the core waits FACE_GRACE before its own face,
+    # and what it has to say meanwhile is kept for the app
     app.mcp.notes.last_poll = 0.0; assert not app.linked()
-    app.watch_link(); assert not app.was_linked and app.orb.hidden_until == 0.0
+    app.watch_link(); assert not app.was_linked and app.app_face() and app.orb.hidden_until == float('inf'), 'waits for the app'
+    app.toast('REMINDER', 'Reminder', 'Drink water', []); r.update()
+    assert not app.popup_open() and app.mcp.notes.items[-1]['text'] == 'Drink water', 'kept for the app, no core bubble'
+    app.face_wait_until = 0.0; app.watch_link(); assert not app.app_face() and app.orb.hidden_until == 0.0, 'the app did not come back'
+    # the PC slept (Ben opens the laptop): the core waits for the app again instead of popping up first
+    app.link_tick -= 120; app.watch_link(); assert app.app_face() and app.orb.hidden_until == float('inf')
+    app.face_wait_until = 0.0; app.watch_link(); assert not app.app_face() and app.orb.hidden_until == 0.0
     # Deny / closing the bubble = no
     res = []; t = _th.Thread(target=mcp, args=('tools/call', {'name': 'close_app', 'arguments': {'app': 'notepad.exe'}}, res)); t.start()
     for _ in range(100):

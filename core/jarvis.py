@@ -321,6 +321,8 @@ class UsageBars(tk.Canvas):
 class App:
     def __init__(self, root, store):
         self.root=root; self.store=store; self.tray=None; self._windows={}
+        # The JARVIS app starts this core and is its face: wait for it before showing the core's own (tray, orb, bubbles)
+        self.face_wait_until=time.time()+self.FACE_GRACE if bundle.FROZEN else 0.0; self.link_tick=time.time()
         self.enabled=store.get('enabled')=='1'; self.previous=store.last_event() if self.enabled else None
         self.last=None; self.last_time=None; self.suggestion=None; self.popup=None; self.suggestions_on=store.get('suggestions','1')=='1'
         self.excluded=app_list(store.get('excluded'))
@@ -441,7 +443,7 @@ class App:
         self.root.deiconify(); self.root.lift(); self.root.focus_force()
     def hide(self):
         # To the tray; while the JARVIS app is linked its icon and panel stand for the core (this one is hidden then).
-        if self.tray and (self.tray.added or self.tray.hidden) or self.linked(): self.root.withdraw()
+        if self.tray and (self.tray.added or self.tray.hidden) or self.app_face(): self.root.withdraw()
         else: self.root.iconify()
     def tray_open(self,command):
         self.show(); command()
@@ -755,8 +757,8 @@ class App:
             ok,why=self.comments.allow('SUGGESTION')
             if not ok: log.info('Held back (%s): suggestion',why); return
         hint=f'If Ben agrees, open {app} for him.' if app else ''
-        cid=None if demo else self.comments.log('SUGGESTION','',msg,hint,via='app' if self.linked() else 'bubble',ref=getattr(self,'current_key',None) or '')
-        if not demo and self.linked():
+        cid=None if demo else self.comments.log('SUGGESTION','',msg,hint,via='app' if self.app_face() else 'bubble',ref=getattr(self,'current_key',None) or '')
+        if not demo and self.app_face():
             self.mcp.notes.add('SUGGESTION',None,msg,hint,comment=cid); return
         if self.orb:
             buttons=[]
@@ -892,7 +894,7 @@ class App:
             self.insight.config(text=f'Routine created: {desc}. JARVIS will run it by itself. Manage it in Routines.')
         def later(): self.proposal_snooze[p['key']]=time.monotonic()+24*3600; self.dismiss_popup()
         def never(): self.routines.dismiss(p['key']); self.dismiss_popup()
-        if self.linked(): self.proposal_snooze[p['key']]=time.monotonic()+7*24*3600     # said once by voice; ask again in a week
+        if self.app_face(): self.proposal_snooze[p['key']]=time.monotonic()+7*24*3600     # said once by voice; ask again in a week
         self.toast('NEW ROUTINE IDEA','Make this automatic?',f"{p['why']} Routine: {desc}.",[('Create routine',create,True),('Not now',later,False),('Never',never,False)],
                    hint='If Ben agrees, call the JARVIS tool create_routine with: '+json.dumps(p['routine'])+'. If he says it isn\'t relevant, rate this comment not_useful: this idea won\'t come again.',
                    ref=p['key'])
@@ -1221,7 +1223,8 @@ class App:
                                       ('Hide for 1 hour',lambda:self.orb and self.orb.snooze(3600)),
                                       ('Always on screen / Only when needed',self.toggle_orb_mode),
                                       ('Private mode (1 hour) / End',self.toggle_private),('-',None),('Settings',lambda:self.tray_open(self.settings))])
-            if mode=='always': self.root.after(800,lambda:self.orb and self.orb.show())
+            if getattr(self,'face_by_app',False): self.orb.hidden_until=float('inf')     # the app is the face
+            if mode=='always': self.root.after(800,lambda:self.orb and not getattr(self,'face_by_app',False) and self.orb.show())
         except Exception:
             log.exception('Orb failed to start; using plain notifications'); self.orb=None
 
@@ -1292,17 +1295,25 @@ class App:
         return False
 
     def watch_link(self):
-        """While the JARVIS app is linked it is the one face: hide this tray icon and the orb; bring them back after."""
+        """While the JARVIS app is the face (linked, or expected back: see app_face) this tray icon and the orb stay
+        hidden; they come back only when the app hasn't reconnected within FACE_GRACE."""
+        now=time.time(); slept=now-self.link_tick>30; self.link_tick=now      # ticks every 200 ms; a gap = the PC slept
+        if slept: self.face_wait_until=max(self.face_wait_until,now+self.FACE_GRACE); log.info('PC woke: waiting for the JARVIS app')
         linked=self.linked()
-        if linked==getattr(self,'was_linked',False): return
-        self.was_linked=linked; log.info('JARVIS app %s',('linked' if linked else 'unlinked'))
-        if linked: self.update_next=min(self.update_next,time.monotonic()+30)   # the app just (re)connected: check soon
+        if linked!=getattr(self,'was_linked',False):
+            self.was_linked=linked; log.info('JARVIS app %s',('linked' if linked else 'unlinked'))
+            if linked: self.update_next=min(self.update_next,time.monotonic()+30)   # the app just (re)connected: check soon
+            else: self.face_wait_until=max(self.face_wait_until,now+self.FACE_GRACE)   # restarting, or the PC is going to sleep
+        face=self.app_face()
+        if face==getattr(self,'face_by_app',False): return
+        self.face_by_app=face
+        if not face: log.info('The JARVIS app did not come back: showing the core\'s own icon')
         if self.tray:
-            try: self.tray.hide() if linked else self.tray.show()
+            try: self.tray.hide() if face else self.tray.show()
             except Exception: log.exception('Tray show/hide failed')
-        if linked and self.root.state()=='iconic': self.root.withdraw()       # nothing left in the taskbar either
+        if face and self.root.state()=='iconic': self.root.withdraw()         # nothing left in the taskbar either
         if self.orb:
-            if linked: self.orb.hidden_until=float('inf'); self.orb.hide()
+            if face: self.orb.hidden_until=float('inf'); self.orb.hide()
             else: self.orb.hidden_until=0.0; self.orb.set_mode(self.orb.mode)
 
     def write_core_file(self):
@@ -1315,7 +1326,7 @@ class App:
     def mcp_approve(self,label,details,kind):
         """Called on a server thread: show Allow/Deny in JARVIS and wait for Ben (closing = deny)."""
         ev=threading.Event(); box={'ok':False}
-        if self.linked():                                     # the app is the face: Allow/Deny there, answered here
+        if self.app_face():                                   # the app is the face: Allow/Deny there, answered here
             def got(ok): box['ok']=ok; ev.set()
             text='\n'.join((details or [])[1:9])
             aid=self.app_ask('ROAMIES ASKS',label,text or 'JARVIS wants to do this.',[('Allow',None,True),('Deny',None,False)],
@@ -1487,6 +1498,12 @@ class App:
     SPOKEN={'PC HEALTH','REMINDER','SUGGESTION','ROUTINE','NEW ROUTINE IDEA'}
     def linked(self):
         return bool(self.mcp and self.mcp.linked())
+    FACE_GRACE=180       # seconds the app gets to (re)connect before the core shows its own face: start, wake, restart
+    def app_face(self):
+        """The JARVIS app is the face: linked now, or expected back soon (the core just started, the PC just woke,
+        the app is restarting). Notes and questions wait for it then; they are said when it reconnects."""
+        m=getattr(self,'mcp',None)
+        return bool(m and m.running()) and (self.linked() or time.time()<self.face_wait_until)
     def comment_rated(self,c,rating):
         """Ben's answer to one thing JARVIS said (by voice or in Comments): 'not relevant' to a routine idea or a
         suggestion means that one isn't offered again."""
@@ -1510,7 +1527,7 @@ class App:
     def tell(self,text):
         """A status line on the main card, and said by the app when it is linked (the card is hidden then)."""
         self.insight.config(text=text)
-        if self.linked(): self.mcp.notes.info(text)
+        if self.app_face(): self.mcp.notes.info(text)
 
     def toast(self,section,title,msg,buttons,hint='',ref=''):
         """Small top-most notification. buttons: [(text, command, primary)].
@@ -1519,10 +1536,10 @@ class App:
         if section in self.SPOKEN:
             ok,why=self.comments.allow(section)
             if not ok: log.info('Held back (%s): %s – %s',why,section,title); return
-            cid=self.comments.log(section,title,msg,hint,via='app' if self.linked() else 'bubble',ref=ref)
-        if section in self.SPOKEN and self.linked():
+            cid=self.comments.log(section,title,msg,hint,via='app' if self.app_face() else 'bubble',ref=ref)
+        if section in self.SPOKEN and self.app_face():
             self.mcp.notes.add(section,title,msg,hint,comment=cid); log.info('Note for the app: %s – %s',section,title); return
-        if self.linked(): self.app_ask(section,title,msg,buttons); return
+        if self.app_face(): self.app_ask(section,title,msg,buttons); return
         self.dismiss_popup()
         if getattr(getattr(self,'ai',None),'editing',False): return
         if self.orb:
