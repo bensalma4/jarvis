@@ -2802,12 +2802,13 @@ async function onMenu(id, via) {
     phoneKey = phonePairing.key;
     config.phone = { laptop: config.syncDevice, phone: '', name: '', at: null, ack: 0, status: 'waiting for the phone' }; saveConfig();
     setTimeout(() => { phonePairing = null; panel(); }, 10 * 60_000);   // the QR shows for 10 minutes
+    panel();
   }
-  else if (id === 'phonecancel') { phonePairing = null; }
+  else if (id === 'phonecancel') { phonePairing = null; panel(); }
   else if (id === 'phonesync') { phoneAllowOnce = config.phone?.status === 'paused'; await phoneRun(); }
   else if (id === 'phoneunpair') {
     phonePairing = null; phoneKey = null; await secrets.delete(PHONE_KEY).catch(() => {});
-    config.phone = null; saveConfig(); await fs.rm(PHONE_STATE, { force: true }).catch(() => {});
+    config.phone = null; saveConfig(); await fs.rm(PHONE_STATE, { force: true }).catch(() => {}); panel();
     say('Unpaired the phone. Nothing more goes to it from here.', 'happy');
   }
   else if (id === 'syncstop') { config.syncDir = ''; syncKey = null; syncAllowOnce = false; if (config.syncKeySaved) { await secrets.delete(SYNC_KEY).catch(() => {}); config.syncKeySaved = false; } saveConfig(); syncInfo = { at: null, error: null }; menu(); say('Stopped syncing. Everything stays on this computer, and the folder copy is left as it was.', 'happy'); }
