@@ -46,6 +46,12 @@ class TestAppUpdate(unittest.TestCase):
         self.assertTrue(U.is_newer(rel, None, t - timedelta(days=1)))                   # installed before it came out
         self.assertFalse(U.is_newer(rel, None, t + timedelta(minutes=5)))               # installed by hand right after
         self.assertFalse(U.is_newer(rel, 'jarvis-build-2', t))                          # we installed this one
+        self.assertFalse(U.is_newer(rel, 'jarvis-build-2', t + timedelta(minutes=3)))
+        self.assertTrue(U.is_newer(rel, 'jarvis-build-2', t - timedelta(days=3)))       # its installer never finished: offer again
+        with tempfile.TemporaryDirectory() as d:                                        # the install time is uninstall.exe's
+            for n, when in (('roamies.exe', t - timedelta(minutes=20)), ('uninstall.exe', t + timedelta(minutes=30))):
+                p = Path(d) / n; p.write_bytes(b''); os.utime(p, (when.timestamp(), when.timestamp()))
+            self.assertEqual(U.installed_time([d]), datetime.fromtimestamp((t + timedelta(minutes=30)).timestamp(), timezone.utc))
         self.assertTrue(U.is_newer(rel, 'jarvis-build-1', t - timedelta(hours=1)))
         self.assertFalse(U.is_newer(rel, None, t - timedelta(days=1), skipped='jarvis-build-2'))
         self.assertTrue(U.install_dirs({'LOCALAPPDATA': 'C:\\L'})[0].name == 'JARVIS')

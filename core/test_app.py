@@ -416,6 +416,7 @@ with tempfile.TemporaryDirectory() as d:
     assert not sf.called, 'not started by jarvis-core itself'
     args, kw = po.call_args
     assert args[0][:4] == ['cmd.exe', '/c', 'start', '""'] and args[0][4].endswith('setup.exe'), args
+    assert args[0][5:] == ['/P', '/UPDATE', '/R'], 'no installer pages or questions; JARVIS starts again after'
     assert kw.get('close_fds') and kw.get('creationflags', 0) & 0x08000000, kw
     app.store.put('app_installed_tag', ''); app.insight.config(text='')       # as before, for the update checks below
     app.tell('JARVIS is up to date.'); assert app.mcp.notes.items[-1]['section'] == 'INFO' and app.mcp.notes.items[-1]['text'] == 'JARVIS is up to date.'

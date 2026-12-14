@@ -12,7 +12,8 @@ log = logging.getLogger('jarvis')
 REPO = 'bensalma4/jarvis'
 API = 'https://api.github.com/repos/{repo}/releases?per_page=100'
 ASSET = re.compile(r'^JARVIS_[\w.\-]+_x64-setup\.exe$')
-EXE_NAMES = ('JARVIS.exe', 'roamies.exe', 'Roamies.exe')
+EXE_NAMES = ('JARVIS.exe', 'roamies.exe', 'Roamies.exe', 'uninstall.exe')   # the installer writes uninstall.exe as it
+# installs (the others keep their build time), so the newest of these is when the install happened
 CHECK_EVERY = 3600                       # hourly: a quiet GitHub call
 GRACE = timedelta(minutes=15)            # a build installed by hand shortly after it was published counts as current
 TIMEOUT = 20
@@ -63,7 +64,10 @@ def installed_time(dirs=None):
 def is_newer(rel, installed_tag=None, installed_at=None, skipped=None):
     """Should Ben be offered this release?"""
     if not rel or rel['tag'] == skipped: return False
-    if installed_tag: return rel['tag'] != installed_tag and (installed_at is None or rel['published'] > installed_at - GRACE)
+    if installed_tag == rel['tag']:
+        # we started its installer; if the install is older than the release, it never finished (closed, cancelled)
+        return installed_at is not None and installed_at < rel['published']
+    if installed_tag: return installed_at is None or rel['published'] > installed_at - GRACE
     return installed_at is not None and rel['published'] > installed_at + GRACE
 
 

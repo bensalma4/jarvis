@@ -1392,12 +1392,15 @@ class App:
             # Not as jarvis-core's child: the installer stops jarvis-core first (taskkill), and an older installer did
             # so with /T, which also stopped the installer itself. cmd's start launches it and exits at once.
             if sys.platform=='win32':
-                subprocess.Popen(['cmd.exe','/c','start','""',str(path)],close_fds=True,creationflags=0x08000000)
+                # /P passive: progress bar only, no pages or questions (it closes the running app itself);
+                # /UPDATE: an update of what's installed; /R: start JARVIS again when it's done
+                subprocess.Popen(['cmd.exe','/c','start','""',str(path),'/P','/UPDATE','/R'],close_fds=True,creationflags=0x08000000)
             else: log.info('Installer ready at %s (not Windows: not run)',path)
         except OSError as e:
             self.tell(f'Could not start the installer ({e}).'); return
         self.store.put('app_installed_tag',rel['tag']); self.store.put('app_skipped_tag','')
-        self.tell(f"Installing {rel['title']}. Follow the installer window; JARVIS restarts when it's done.")
+        log.info('Installer started: %s',rel['tag'])
+        self.tell(f"Installing {rel['title']}. JARVIS closes for a moment and starts again when it's done.")
 
     def toggle_orb_mode(self):
         mode='needed' if self.store.get('orb_mode','needed')=='always' else 'always'
