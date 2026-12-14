@@ -50,7 +50,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run tauri -- icon icon.png
           NDK_HOME="$ANDROID_NDK_LATEST_HOME" npm run tauri -- android init --ci
-          cat ci/proguard-mlkit.pro >> src-tauri/gen/android/app/proguard-rules.pro   # keep ML Kit through R8 (camera scan)
+          { echo; cat ci/proguard-mlkit.pro; } >> src-tauri/gen/android/app/proguard-rules.pro   # keep ML Kit through R8 (camera scan)
           grep -n "proguard\|optimization" src-tauri/gen/android/app/build.gradle.kts || true
 
       - name: Signing
