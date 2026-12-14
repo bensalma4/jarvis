@@ -103,7 +103,7 @@ async fn claude(s: State<'_, Arc<Shared>>, body: Value) -> Result<Value, String>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut b = tauri::Builder::default();
+    let mut b = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     #[cfg(mobile)]
     { b = b.plugin(tauri_plugin_barcode_scanner::init()); }
     b.setup(|app| {

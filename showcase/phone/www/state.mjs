@@ -19,6 +19,7 @@ export function load(storage) {
     seq: Number.isInteger(s.seq) ? s.seq : 0,
     laptop: s.laptop ?? null,            // { id, name } once paired (the key stays in the app, not here)
     lastSync: s.lastSync ?? null,
+    scheduled: s.scheduled && typeof s.scheduled === 'object' ? s.scheduled : {},   // reminder notifications (remind.mjs)
   };
   if (st.device !== s.device) save(storage, st);           // the phone's id is fixed from its first run
   return st;

@@ -79,3 +79,36 @@ const loop = async () => { n++; return { content: [{ type: 'tool_use', id: `x${n
 await Ch.chat(st, [{ role: 'user', content: 'x' }], { claude: loop, now: NOW });
 assert.ok(n <= Ch.MAX_ROUNDS);
 console.log('phone page tests: passed');
+
+// ---- reminders as notifications (www/remind.mjs) ----
+{
+  const R = await import('../www/remind.mjs');
+  const T0 = 1_800_000_000_000, H = 3600e3;
+  assert.equal(R.notifyId('c1a2b3'), R.notifyId('c1a2b3'), 'stable');
+  assert.ok(R.notifyId('c1a2b3') > 0 && R.notifyId('c1a2b3') <= 0x7fffffff, 'positive 31-bit for Android');
+  assert.notEqual(R.notifyId('c1a2b3'), R.notifyId('c1a2b4'));
+  const cs = [
+    { id: 'a', text: 'Pay the bill', status: 'open', due: T0 + H },
+    { id: 'b', text: 'No time', status: 'open', due: null },
+    { id: 'c', text: 'Already past', status: 'open', due: T0 - H },
+    { id: 'd', text: 'Done', status: 'done', due: T0 + 2 * H },
+    { id: 'e', text: 'Far away', status: 'open', due: T0 + R.AHEAD_MS + H },
+  ];
+  let p = R.plan(cs, {}, T0);
+  assert.deepEqual(p.add.map((x) => x.cid), ['a'], 'only open reminders with a time in the window');
+  assert.deepEqual(p.add[0], { nid: R.notifyId('a'), cid: 'a', title: 'JARVIS', body: 'Pay the bill', at: T0 + H });
+  assert.deepEqual(p.cancel, []);
+  const s1 = p.next;
+  p = R.plan(cs, s1, T0 + 60e3); assert.deepEqual([p.add, p.cancel], [[], []], 'nothing twice');
+  cs[0].status = 'done'; p = R.plan(cs, s1, T0 + 60e3);
+  assert.deepEqual(p.cancel, [R.notifyId('a')], 'done: its notification goes'); assert.deepEqual(p.next, {});
+  cs[0].status = 'open'; cs[0].due = T0 + 3 * H; p = R.plan(cs, s1, T0 + 60e3);
+  assert.deepEqual(p.cancel, [R.notifyId('a')]); assert.equal(p.add[0].at, T0 + 3 * H, 'moved: cancelled and set again');
+  p = R.plan([], s1, T0 + 2 * H); assert.deepEqual([p.cancel, p.next], [[], {}], 'already fired: nothing to cancel, forgotten');
+  // a reminder set by voice on the phone reaches the plan through the state
+  const st2 = St.load({ getItem: () => null, setItem: () => {} });
+  St.addReminder(st2, 'Call mom', T0 + 30 * 60e3, T0);
+  assert.deepEqual(st2.scheduled, {}, 'a new phone has nothing scheduled');
+  assert.equal(R.plan(st2.memory.commitments, st2.scheduled, T0).add[0].body, 'Call mom');
+}
+console.log('reminders ok');

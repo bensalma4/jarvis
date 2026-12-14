@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The page: core APIs (events, invoking the app's own commands).",
+  "description": "The page: core APIs (events, invoking the app's own commands) and reminder notifications.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "notification:default"]
 }

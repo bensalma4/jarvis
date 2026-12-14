@@ -3,12 +3,13 @@
 import * as St from './state.mjs';
 import { answerSync } from './sync.mjs';
 import { chat } from './chat.mjs';
+import { plan } from './remind.mjs';
 
 const T = window.__TAURI__;
 const invoke = (cmd, args) => T.core.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
 const st = St.load(localStorage);
-const save = () => St.save(localStorage, st);
+const save = () => { St.save(localStorage, st); queueReminders(); };
 let tab = 'chat', convo = [], shown = [], info = { hasKey: false, paired: false }, error = '';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -53,6 +54,29 @@ function render() {
       <h2>This phone</h2><p class="note">ID ${esc(st.device)} · ${st.events.length} waiting for the laptop</p>`;
   }
   status();
+}
+
+// Reminders become Android notifications, scheduled in the system: they come when this app is closed too.
+// Every save re-plans (a reminder set in chat, done, or brought by the laptop's sync).
+let remindTimer = null, notifyAllowed = null;
+function queueReminders() { clearTimeout(remindTimer); remindTimer = setTimeout(() => reminders().catch(() => {}), 300); }
+async function reminders() {
+  const p = plan(st.memory.commitments, st.scheduled);
+  if (!p.add.length && !p.cancel.length && JSON.stringify(p.next) === JSON.stringify(st.scheduled)) return;
+  if (p.cancel.length) await invoke('plugin:notification|cancel', { notifications: p.cancel }).catch(() => {});
+  if (p.add.length && notifyAllowed === null) {
+    notifyAllowed = await invoke('plugin:notification|is_permission_granted').catch(() => false);
+    if (!notifyAllowed) notifyAllowed = (await invoke('plugin:notification|request_permission').catch(() => 'denied')) === 'granted';
+  }
+  if (p.add.length && !notifyAllowed) { notifyAllowed = null; return; }    // ask again at the next change
+  const next = { ...p.next };
+  for (const a of p.add) {
+    try {
+      await invoke('plugin:notification|notify', { options: { id: a.nid, title: a.title, body: a.body, autoCancel: true,
+        schedule: { at: { date: new Date(a.at).toISOString(), repeating: false, allowWhileIdle: true } } } });
+    } catch { delete next[a.cid]; }                                         // try again at the next change
+  }
+  st.scheduled = next; St.save(localStorage, st);
 }
 
 async function refresh() { try { info = await invoke('phone_info'); } catch (e) { error = String(e); } render(); }
@@ -115,4 +139,5 @@ T.event.listen('sync-request', async ({ payload }) => {
 });
 
 invoke('set_phone', { device: st.device, name: st.name }).catch(() => {}).finally(refresh);
+queueReminders();
 setInterval(status, 30_000);
