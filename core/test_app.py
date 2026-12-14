@@ -299,7 +299,7 @@ with tempfile.TemporaryDirectory() as d:
     for _ in range(100):
         if not app.learning: break
         _t.sleep(0.05)
-    assert len(digests) == 3 and digests[0]['tool_choice']['name'] == 'update_memory', len(digests)
+    assert len(digests) == 3 and digests[0]['tool_choice'] == {'type': 'auto'}, len(digests)   # Sonnet thinks: no forced tool (400)
     assert all(d['model'] == 'claude-sonnet-5-5' for d in digests), [d['model'] for d in digests]   # learning thinks harder
     # Sonnet not available on this key: the day is still learned, on Haiku
     import assistant as _as, memory as memmod

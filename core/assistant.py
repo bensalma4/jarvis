@@ -233,11 +233,19 @@ class Assistant:
         """One model call for background work (e.g. the memory digest). Returns (response, cost)."""
         profile = self._profile(mode); key = self._key(); self._check_budget()
         body = self._body(profile['model'], system, messages, tools)
-        if tool_choice: body['tool_choice'] = tool_choice
+        # Forcing a tool (any / tool) works only where thinking is off (Haiku here); Sonnet 5.5 thinks and answers a
+        # forced choice with HTTP 400. There the prompt asks for the tool and auto lets it think first.
+        forced = bool(tool_choice) and tool_choice.get('type') in ('any', 'tool')
+        relaxed = forced and not profile['model'].startswith('claude-haiku-5')
+        if tool_choice: body['tool_choice'] = {'type': 'auto'} if relaxed else tool_choice
         try: r = self.invoke(body, key)
         except eng.AIError as e:
             self._record(profile, {}, 'error', label); raise AssistantError(str(e)) from None
-        return r, self._record(profile, r.get('usage', {}), label=label)
+        cost = self._record(profile, r.get('usage', {}), label=label)
+        if relaxed and not any(b.get('type') == 'tool_use' and (tool_choice['type'] == 'any' or b.get('name') == tool_choice.get('name'))
+                               for b in r.get('content', [])):
+            raise AssistantError(f"{profile['name']} answered without calling the tool")
+        return r, cost
 
     def _record(self, profile, usage, status='ok', label='Ask'):
         i, o = usage.get('input_tokens', 0) or 0, usage.get('output_tokens', 0) or 0

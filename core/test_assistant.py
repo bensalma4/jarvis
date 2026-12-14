@@ -169,6 +169,13 @@ class TestMemoryInChat(unittest.TestCase):
             self.assertAlmostEqual(cost, (10000 * .10 + 500 * .50) / 1e6)
             with sqlite3.connect(path) as db:
                 self.assertEqual(db.execute("SELECT profile FROM ai_calls").fetchone()[0], 'Memory · Claude Haiku')
+            # Sonnet thinks: a forced tool is a 400 there, so it gets auto (the prompt asks for the tool) ...
+            r, _ = a.complete('sys', [{'role': 'user', 'content': [{'type': 'text', 'text': 'x'}]}], [{'name': 't', 'input_schema': {'type': 'object'}}], {'type': 'tool', 'name': 't'}, mode='smart')
+            self.assertEqual(seen[-1]['tool_choice'], {'type': 'auto'}); self.assertTrue(seen[-1]['model'].startswith('claude-sonnet'))
+            # ... and an answer without the tool is an error, so the caller can fall back (learning goes to Haiku)
+            b = A.Assistant(path, FakeContext(), lambda: 'k', cfg, lambda b_, k: {'content': [{'type': 'text', 'text': 'Done.'}], 'usage': {}})
+            with self.assertRaises(A.AssistantError):
+                b.complete('sys', [{'role': 'user', 'content': [{'type': 'text', 'text': 'x'}]}], [{'name': 't', 'input_schema': {'type': 'object'}}], {'type': 'tool', 'name': 't'}, mode='smart')
 
 class TestContext(unittest.TestCase):
     def test_context_reads_local_data(self):
