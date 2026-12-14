@@ -37,12 +37,25 @@ function runTool(st, name, input, now) {
   return 'Unknown tool.';
 }
 
+// Haiku thinks, and a thinking block is bound to the system prompt it was made with. The system prompt changes
+// between turns (the time, the open reminders), so earlier turns go back without their thinking; an assistant
+// message left with nothing keeps a placeholder so the turns still alternate.
+const THINKING = new Set(['thinking', 'redacted_thinking']);
+export function withoutThinking(messages) {
+  return messages.map((m) => {
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) return m;
+    const content = m.content.filter((b) => !THINKING.has(b?.type));
+    return { ...m, content: content.length ? content : [{ type: 'text', text: '…' }] };
+  });
+}
+
 /** One turn: messages so far → { text, messages }. */
 export async function chat(st, messages, { claude, now = Date.now() }) {
-  const msgs = [...messages];
+  const msgs = withoutThinking(messages);
+  const system = systemPrompt(st, now);        // one for the whole turn: its thinking blocks are bound to it
   let text = '';
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const r = await claude({ model: MODEL, max_tokens: 1024, system: systemPrompt(st, now), tools: TOOLS, messages: [...msgs] });
+    const r = await claude({ model: MODEL, max_tokens: 1024, system, tools: TOOLS, messages: [...msgs] });
     const content = Array.isArray(r?.content) ? r.content : [];
     text = content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim() || text;
     const uses = content.filter((b) => b.type === 'tool_use');

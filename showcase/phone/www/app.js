@@ -103,6 +103,7 @@ async function send() {
     convo = r.messages.slice(-16); save();
     shown.push({ me: false, text: r.text || '(no answer)' });
   } catch (e) { error = `Claude didn't answer: ${e}`; }
+  save();                                          // what tools already did counts even if a later round failed
   $('orb').classList.remove('busy');
   render();
 }

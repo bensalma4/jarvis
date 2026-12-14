@@ -112,3 +112,26 @@ console.log('phone page tests: passed');
   assert.equal(R.plan(st2.memory.commitments, st2.scheduled, T0).add[0].body, 'Call mom');
 }
 console.log('reminders ok');
+
+// ---- thinking blocks (Ben, Dec 14: "Invalid signature in thinking block ... The system prompt differs") ----
+// Haiku thinks; its thinking blocks are bound to the system prompt they were made with. Within a turn the system
+// must stay the same (the remind tool changes the open-reminders list), and earlier turns go back without them.
+{
+  const st3 = St.load({ getItem: () => null, setItem: () => {} });
+  const systems = [], sent = [];
+  const thinker = async (body) => {
+    systems.push(body.system); sent.push(body.messages);
+    if (systems.length === 1) return { stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: 'set it', signature: 'sig1' },
+      { type: 'tool_use', id: 'tu1', name: 'remind', input: { text: 'Drink water', in_minutes: 30 } }] };
+    return { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: 'done', signature: 'sig2' }, { type: 'text', text: 'Set for 30 min.' }] };
+  };
+  const t1 = await Ch.chat(st3, [{ role: 'user', content: 'remind me in half an hour to drink water' }], { claude: thinker, now: NOW });
+  assert.equal(systems.length, 2); assert.equal(systems[0], systems[1], 'one system prompt for the whole turn');
+  assert.equal(sent[1][1].content[0].type, 'thinking', 'within the turn its thinking goes back as it was');
+  await Ch.chat(st3, [...t1.messages, { role: 'user', content: 'thanks' }], { claude: thinker, now: NOW + 60e3 });
+  const later = sent.at(-1);
+  assert.ok(later.every((m) => !Array.isArray(m.content) || m.content.every((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking')),
+    'earlier turns go back without thinking blocks (their system prompt is gone)');
+  assert.ok(later.some((m) => m.role === 'assistant' && m.content.some((b) => b.type === 'tool_use')), 'the rest of them stays');
+}
+console.log('thinking ok');
