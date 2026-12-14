@@ -1,0 +1,14 @@
+[package]
+name = "tauri-plugin-jarvis-bg"
+version = "0.1.0"
+edition = "2021"
+description = "JARVIS on the phone in the background (Android): a foreground service that keeps the app alive for sync, posts the reminder notifications from notify.json, and records location fixes for places."
+links = "tauri-plugin-jarvis-bg"
+
+[dependencies]
+tauri = { version = "=2.12.7", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

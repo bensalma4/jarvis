@@ -73,6 +73,8 @@ assert.ok(st.events.some((e) => e.kind === 'note' && e.text === 'Idea: ICT check
 assert.equal(calls[0].model, 'claude-haiku-5-5'); assert.deepEqual(calls[0].tools.map((t) => t.name).sort(), ['note', 'remember', 'remind']);
 assert.equal(calls[1].messages.at(-1).content.length, 3, 'one result per tool');
 assert.ok(st.events.some((e) => e.kind === 'chat'), 'a short summary of the chat goes to the laptop');
+assert.deepEqual(out.ops.map((o) => o.op), ['addFact', 'addReminder', 'addNote', 'addChatSummary'], 'the same changes, to apply to the real memory');
+assert.deepEqual(out.ops[1].args, { text: 'Call mom', due: NOW + 30 * 60e3, now: NOW });
 // a tool loop never runs away
 let n = 0;
 const loop = async () => { n++; return { content: [{ type: 'tool_use', id: `x${n}`, name: 'note', input: { text: `n${n}` } }], stop_reason: 'tool_use' }; };
@@ -135,3 +137,23 @@ console.log('reminders ok');
   assert.ok(later.some((m) => m.role === 'assistant' && m.content.some((b) => b.type === 'tool_use')), 'the rest of them stays');
 }
 console.log('thinking ok');
+
+// ---- places (www/places.mjs) ----
+{
+  const P = await import('../www/places.mjs');
+  const st4 = St.load({ getItem: () => null, setItem: () => {} });
+  const T0 = 1_800_000_000_000, M = 60e3;
+  assert.ok(Math.abs(P.distance({ lat: 32.0, lon: 34.8 }, { lat: 32.001, lon: 34.8 }) - 111) < 2, '~111 m per 0.001° of latitude');
+  const e1 = P.addStay(st4, { start: T0, end: T0 + 40 * M, lat: 32.0853, lon: 34.7818 });
+  assert.deepEqual([e1.kind, e1.place, e1.end], ['stay', 'Place 1', new Date(T0 + 40 * M).toISOString()]);
+  assert.equal(e1.lat, undefined, 'no coordinates in what goes to the laptop'); assert.ok(!JSON.stringify(e1).includes('32.08'));
+  P.renamePlace(st4, 'p1', ' Home ');
+  const e2 = P.addStay(st4, { start: T0 + 300 * M, end: T0 + 360 * M, lat: 32.0857, lon: 34.7822 });   // ~55 m away
+  assert.equal(e2.place, 'Home', 'the same place within 150 m, by its name');
+  const e3 = P.addStay(st4, { start: T0 + 400 * M, end: T0 + 460 * M, lat: 32.0700, lon: 34.7900 });
+  assert.equal(e3.place, 'Place 2'); assert.equal(st4.places.length, 2); assert.equal(st4.places[0].visits, 2);
+  assert.equal(P.addStay(st4, { start: T0, end: T0, lat: 1, lon: 1 }), null, 'no time, no stay');
+  const st5 = St.load({ getItem: () => JSON.stringify(st4), setItem: () => {} });
+  assert.equal(st5.places[0].name, 'Home', 'places are kept'); assert.equal(st5.stays.length, 3);
+}
+console.log('places ok');

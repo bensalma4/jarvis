@@ -26,12 +26,15 @@ export function systemPrompt(st, now = Date.now()) {
   ].join('\n\n');
 }
 
-function runTool(st, name, input, now) {
-  if (name === 'remember') return addFact(st, input?.text, now) ? 'Saved.' : 'Nothing to save.';
-  if (name === 'note') return addNote(st, input?.text, now) ? 'Noted for the laptop.' : 'Nothing to note.';
+// Runs a tool on the turn's copy of the memory and records it as an operation for the phone's real memory (the
+// page sends those to the app's store when the turn ends).
+function runTool(st, name, input, now, ops) {
+  if (name === 'remember') { const f = addFact(st, input?.text, now); if (f) ops.push({ op: 'addFact', args: { text: f.text, now } }); return f ? 'Saved.' : 'Nothing to save.'; }
+  if (name === 'note') { const n = addNote(st, input?.text, now); if (n) ops.push({ op: 'addNote', args: { text: n.text, now } }); return n ? 'Noted for the laptop.' : 'Nothing to note.'; }
   if (name === 'remind') {
     const m = Number(input?.in_minutes);
     const c = addReminder(st, input?.text, Number.isFinite(m) && m > 0 ? now + m * 60e3 : null, now);
+    if (c) ops.push({ op: 'addReminder', args: { text: c.text, due: c.due, now } });
     return c ? `Reminder set${c.due ? ` for ${new Date(c.due).toTimeString().slice(0, 5)}` : ''}.` : 'Nothing to set.';
   }
   return 'Unknown tool.';
@@ -49,9 +52,11 @@ export function withoutThinking(messages) {
   });
 }
 
-/** One turn: messages so far → { text, messages }. */
+/** One turn: messages so far → { text, messages, ops }. st is changed too (pass a copy when the real memory lives
+ * elsewhere); ops are the same changes, to apply there. */
 export async function chat(st, messages, { claude, now = Date.now() }) {
   const msgs = withoutThinking(messages);
+  const ops = [];
   const system = systemPrompt(st, now);        // one for the whole turn: its thinking blocks are bound to it
   let text = '';
   for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -61,9 +66,12 @@ export async function chat(st, messages, { claude, now = Date.now() }) {
     const uses = content.filter((b) => b.type === 'tool_use');
     msgs.push({ role: 'assistant', content });
     if (!uses.length || r.stop_reason !== 'tool_use') break;
-    msgs.push({ role: 'user', content: uses.map((u) => ({ type: 'tool_result', tool_use_id: u.id, content: runTool(st, u.name, u.input, now) })) });
+    msgs.push({ role: 'user', content: uses.map((u) => ({ type: 'tool_result', tool_use_id: u.id, content: runTool(st, u.name, u.input, now, ops) })) });
   }
   const asked = typeof messages.at(-1)?.content === 'string' ? messages.at(-1).content : '';
-  if (asked) addChatSummary(st, `On the phone Ben asked: ${asked.slice(0, 300)}${text ? ` — JARVIS answered: ${text.slice(0, 300)}` : ''}`, now);
-  return { text, messages: msgs };
+  if (asked) {
+    const summary = `On the phone Ben asked: ${asked.slice(0, 300)}${text ? ` — JARVIS answered: ${text.slice(0, 300)}` : ''}`;
+    addChatSummary(st, summary, now); ops.push({ op: 'addChatSummary', args: { text: summary, now } });
+  }
+  return { text, messages: msgs, ops };
 }

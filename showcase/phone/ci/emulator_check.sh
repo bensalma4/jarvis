@@ -42,6 +42,15 @@ adb logcat -c
 adb install -r "$APK" || { echo "install failed"; exit 1; }
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 10; shot opened; echo "after open, running: $(alive)"
+# First start: Android asks about notifications (for reminders); allow, as Ben would.
+if tap '^Allow$|While using the app'; then sleep 4; shot after-notify-allow; fi
+# The background service ("JARVIS is active") must be running now, and keep running with the app closed.
+svc() { adb shell dumpsys activity services "$PKG" | grep -q 'JarvisService' && echo yes || echo no; }
+echo "background service: $(svc)"; [ "$(svc)" = yes ] || bgfail=1
+adb shell input keyevent KEYCODE_HOME; sleep 3; adb shell am kill "$PKG" >/dev/null 2>&1; sleep 3
+echo "after leaving the app: service $(svc), process $(alive)"
+adb shell dumpsys notification --noredact 2>/dev/null | grep -A3 "pkg=$PKG" | grep -m2 -E "android.title|JARVIS is active" || true
+adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
 # R8 once removed ML Kit's barcode registrar from release builds; then the scan crashes the app (ci/proguard-mlkit.pro).
 if adb logcat -d | grep -q "NoSuchMethodException: com.google.mlkit"; then
   echo "ML KIT STRIPPED: $(adb logcat -d | grep -m1 'NoSuchMethodException: com.google.mlkit')"; stripped=1
@@ -60,4 +69,5 @@ echo "----- crashes"
 grep -n -A40 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -120 || true
 echo "----- app lines"
 grep -iE "tauri|barcode|$PKG|RustStdout|chromium" "$OUT/logcat.txt" | grep -iE "error|exception|crash|panic|denied|warn" | head -60 || true
+[ "${bgfail:-0}" = 1 ] && { echo "BACKGROUND SERVICE NOT RUNNING"; exit 1; }
 exit $stripped

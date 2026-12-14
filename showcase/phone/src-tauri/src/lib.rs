@@ -1,22 +1,20 @@
-//! JARVIS on the phone: starts the sync server (jarvis-phone-core) on port 47833, bridges each sync to the page (an
-//! event out, `sync_answer` back), keeps the pairing key and the Claude key in this app's private storage, and calls
-//! Claude for the page, so neither key is ever in the page.
+//! JARVIS on the phone: the phone's memory lives here (jarvis-phone-core's store: a file, and the page's own modules
+//! running in Rust), so the sync server on port 47833 answers the laptop without the page, in the background or with
+//! the app closed (the jarvis-bg service keeps the process alive). Once a minute, location fixes the service recorded
+//! become stays. The page shows the memory and changes it through `state_op`. The pairing key and the Claude key stay
+//! in this app's private storage; Claude is called from here, so neither key is ever in the page.
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use jarvis_phone_core::{pairing::Pairing, sealbox, server::{Handler, Server, PORT}};
+use jarvis_phone_core::{pairing::Pairing, places, sealbox, server::{Handler, Server, PORT}, store::Store};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 struct Shared {
     dir: PathBuf,
     app: AppHandle,
-    phone: Mutex<(String, String)>,
-    pending: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
-    next: AtomicU64,
+    store: Store,
 }
 
 impl Shared {
@@ -26,6 +24,7 @@ impl Shared {
         std::fs::write(self.file(name), text).map_err(|e| e.to_string())
     }
     fn read(&self, name: &str) -> Option<String> { std::fs::read_to_string(self.file(name)).ok() }
+    fn changed(&self) { let _ = self.app.emit("state-changed", ()); }
 }
 
 impl Handler for Shared {
@@ -33,26 +32,36 @@ impl Handler for Shared {
         let v: Value = serde_json::from_str(&self.read("pairing.json")?).ok()?;
         Some((v.get("laptop")?.as_str()?.to_string(), sealbox::key_from_b64(v.get("key")?.as_str()?)?))
     }
-    fn phone(&self) -> (String, String) { self.phone.lock().map(|p| p.clone()).unwrap_or_default() }
-    /// The page answers (it holds the phone's memory); if it can't within 8 s (the app is in the background), busy.
+    fn phone(&self) -> (String, String) {
+        let st = self.store.op("get", json!({})).map(|o| o["state"].clone()).unwrap_or(Value::Null);
+        (st["device"].as_str().unwrap_or("").into(), st["name"].as_str().unwrap_or("Phone").into())
+    }
+    /// Answered from the store: no page needed.
     fn sync(&self, body: Value) -> Result<Value, String> {
-        let id = self.next.fetch_add(1, Ordering::SeqCst);
-        let (tx, rx) = mpsc::channel();
-        self.pending.lock().map_err(|e| e.to_string())?.insert(id, tx);
-        let _ = self.app.emit("sync-request", json!({ "id": id, "body": body }));
-        let answer = rx.recv_timeout(Duration::from_secs(8));
-        self.pending.lock().map_err(|e| e.to_string())?.remove(&id);
-        let (device, name) = self.phone();
-        Ok(answer.unwrap_or_else(|_| json!({ "phone": { "device": device, "name": name }, "busy": true })))
+        let out = self.store.op("sync", json!({ "body": body }))?;
+        self.changed();
+        Ok(out["result"].clone())
     }
 }
 
+/// The phone's memory and the folder the background service shares files with.
 #[tauri::command]
-fn set_phone(s: State<Arc<Shared>>, device: String, name: String) -> Result<(), String> {
-    if device.len() != 12 || !device.chars().all(|c| c.is_ascii_hexdigit()) { return Err("bad id".into()); }
-    *s.phone.lock().map_err(|e| e.to_string())? = (device, name.chars().take(60).collect());
-    Ok(())
+fn state_get(s: State<Arc<Shared>>) -> Result<Value, String> {
+    let mut out = s.store.op("get", json!({}))?;
+    out["dir"] = json!(s.dir.to_string_lossy());
+    Ok(out)
 }
+
+/// One change to the memory (engine.rs HOST lists them): returns `{state, result}`.
+#[tauri::command]
+fn state_op(s: State<Arc<Shared>>, op: String, args: Value) -> Result<Value, String> {
+    if op == "sync" { return Err("sync comes from the laptop".into()); }
+    s.store.op(&op, args)
+}
+
+/// The memory the page kept before this version (its localStorage), taken once.
+#[tauri::command]
+fn state_import(s: State<Arc<Shared>>, state: Value) -> Result<bool, String> { s.store.import(state) }
 
 #[tauri::command]
 fn phone_info(s: State<Arc<Shared>>) -> Value {
@@ -63,13 +72,13 @@ fn phone_info(s: State<Arc<Shared>>) -> Value {
 fn pair(s: State<Arc<Shared>>, text: String) -> Result<Value, String> {
     let p = Pairing::read(&text).ok_or("not a JARVIS pairing")?;
     s.write_private("pairing.json", &json!({ "laptop": p.laptop, "name": p.name, "key": B64.encode(p.key) }).to_string())?;
-    Ok(json!({ "laptop": p.laptop, "name": p.name }))
+    s.store.op("setLaptop", json!({ "laptop": { "id": p.laptop, "name": p.name } }))
 }
 
 #[tauri::command]
-fn unpair(s: State<Arc<Shared>>) -> Result<(), String> {
+fn unpair(s: State<Arc<Shared>>) -> Result<Value, String> {
     let _ = std::fs::remove_file(s.file("pairing.json"));
-    Ok(())
+    s.store.op("setLaptop", json!({ "laptop": null }))
 }
 
 #[tauri::command]
@@ -77,12 +86,6 @@ fn set_key(s: State<Arc<Shared>>, key: String) -> Result<(), String> {
     let k = key.trim();
     if !k.starts_with("sk-ant-") || k.len() < 30 { return Err("not an Anthropic API key".into()); }
     s.write_private("claude.key", k)
-}
-
-#[tauri::command]
-fn sync_answer(s: State<Arc<Shared>>, id: u64, reply: Value) -> Result<(), String> {
-    if let Some(tx) = s.pending.lock().map_err(|e| e.to_string())?.remove(&id) { let _ = tx.send(reply); }
-    Ok(())
 }
 
 /// One Messages API call for the page; the key is added here.
@@ -101,20 +104,34 @@ async fn claude(s: State<'_, Arc<Shared>>, body: Value) -> Result<Value, String>
     if ok { Ok(v) } else { Err(v.pointer("/error/message").and_then(Value::as_str).unwrap_or("Claude refused the request").to_string()) }
 }
 
+/// Once a minute: the service's location fixes become stays (places.rs), and those become named places and events
+/// for the laptop (places.mjs).
+fn places_loop(shared: Arc<Shared>) {
+    std::thread::Builder::new().name("places".into()).spawn(move || loop {
+        let stays = places::process(&shared.dir);
+        for s in &stays {
+            let _ = shared.store.op("addStay", json!({ "start": s.start, "end": s.end, "lat": s.lat, "lon": s.lon }));
+        }
+        if !stays.is_empty() { shared.changed(); }
+        std::thread::sleep(Duration::from_secs(60));
+    }).ok();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut b = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    let mut b = tauri::Builder::default().plugin(tauri_plugin_jarvis_bg::init());
     #[cfg(mobile)]
     { b = b.plugin(tauri_plugin_barcode_scanner::init()); }
     b.setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let shared = Arc::new(Shared { dir, app: app.handle().clone(), phone: Mutex::new((String::new(), "Phone".into())),
-                                           pending: Mutex::new(HashMap::new()), next: AtomicU64::new(1) });
+            std::fs::create_dir_all(&dir)?;
+            let shared = Arc::new(Shared { store: Store::open(&dir), dir, app: app.handle().clone() });
             if let Err(e) = Server::start(&format!("0.0.0.0:{PORT}"), shared.clone()) { eprintln!("sync server: {e}"); }
+            places_loop(shared.clone());
             app.manage(shared);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![set_phone, phone_info, pair, unpair, set_key, sync_answer, claude])
+        .invoke_handler(tauri::generate_handler![state_get, state_op, state_import, phone_info, pair, unpair, set_key, claude])
         .run(tauri::generate_context!())
         .expect("JARVIS on the phone");
 }

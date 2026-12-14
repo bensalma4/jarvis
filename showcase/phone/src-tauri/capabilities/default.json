@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The page: core APIs (events, invoking the app's own commands) and reminder notifications.",
+  "description": "The page: core APIs (events, invoking the app's own commands) and the background service.",
   "windows": ["main"],
-  "permissions": ["core:default", "notification:default"]
+  "permissions": ["core:default", "jarvis-bg:default"]
 }

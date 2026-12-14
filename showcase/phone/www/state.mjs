@@ -20,6 +20,8 @@ export function load(storage) {
     laptop: s.laptop ?? null,            // { id, name } once paired (the key stays in the app, not here)
     lastSync: s.lastSync ?? null,
     scheduled: s.scheduled && typeof s.scheduled === 'object' ? s.scheduled : {},   // reminder notifications (remind.mjs)
+    places: Array.isArray(s.places) ? s.places : [],     // where Ben stays (places.mjs); coordinates stay on the phone
+    stays: Array.isArray(s.stays) ? s.stays : [],
   };
   if (st.device !== s.device) save(storage, st);           // the phone's id is fixed from its first run
   return st;
@@ -35,6 +37,13 @@ function event(st, kind, text, now, extra = {}) {
   return e;
 }
 export const addNote = (st, text, now = Date.now()) => event(st, 'note', text, now);
+// A stay for the laptop: the place's name and the times, never coordinates.
+export function addStayEvent(st, start, end, place) {
+  st.seq += 1;
+  const e = { id: `${st.device}:${st.seq}`, kind: 'stay', start: new Date(start).toISOString(), end: new Date(end).toISOString(), place: String(place).slice(0, 80) };
+  st.events.push(e);
+  return e;
+}
 export const addChatSummary = (st, text, now = Date.now()) => event(st, 'chat', text, now);
 
 export function addFact(st, text, now = Date.now()) {

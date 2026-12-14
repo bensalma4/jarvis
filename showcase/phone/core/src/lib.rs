@@ -4,3 +4,6 @@ pub mod link;
 pub mod pairing;
 pub mod sealbox;
 pub mod server;
+pub mod engine;
+pub mod store;
+pub mod places;

@@ -1,0 +1,4 @@
+"$schema" = "schemas/schema.json"
+[default]
+description = "Everything the page needs: start and stop the background service, its status, refresh the reminders, and ask for its permissions."
+permissions = ["allow-start", "allow-stop", "allow-status", "allow-refresh", "allow-request-permissions", "allow-check-permissions"]
