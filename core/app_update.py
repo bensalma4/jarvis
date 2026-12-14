@@ -61,9 +61,37 @@ def installed_time(dirs=None):
     return max(times) if times else None
 
 
-def is_newer(rel, installed_tag=None, installed_at=None, skipped=None):
-    """Should Ben be offered this release?"""
+UNINSTALL_KEY = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\JARVIS'
+
+
+def installed_version():
+    """The installed app's version, as its installer wrote it (DisplayVersion), or None (not Windows, not installed)."""
+    try: import winreg
+    except ImportError: return None
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, UNINSTALL_KEY) as k: return str(winreg.QueryValueEx(k, 'DisplayVersion')[0])
+        except OSError: pass
+    return None
+
+
+def version_tuple(text):
+    m = re.fullmatch(r'(\d+(?:\.\d+){1,3})', (text or '').strip())
+    return tuple(int(x) for x in m.group(1).split('.')) if m else None
+
+
+def release_version(rel):
+    """The app version a release installs, from its installer's name (JARVIS_0.3.6_x64-setup.exe)."""
+    m = re.match(r'^JARVIS_([\d.]+)_x64-setup\.exe$', (rel or {}).get('name') or '')
+    return version_tuple(m.group(1)) if m else None
+
+
+def is_newer(rel, installed_tag=None, installed_at=None, skipped=None, installed_ver=None):
+    """Should Ben be offered this release? By version when both are known (installed by hand or by JARVIS alike);
+    otherwise by what JARVIS last installed and when the app was put in place."""
     if not rel or rel['tag'] == skipped: return False
+    have, out = version_tuple(installed_ver), release_version(rel)
+    if have and out: return out > have
     if installed_tag == rel['tag']:
         # we started its installer; if the install is older than the release, it never finished (closed, cancelled)
         return installed_at is not None and installed_at < rel['published']

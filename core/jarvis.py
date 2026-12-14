@@ -1357,7 +1357,7 @@ class App:
             msg=None
             try:
                 rel=app_update.latest(repo); inst=app_update.installed_time()
-                if app_update.is_newer(rel,tag,inst,skipped): self.ui_queue.put(lambda:self.offer_update(rel))
+                if app_update.is_newer(rel,tag,inst,skipped,app_update.installed_version()): self.ui_queue.put(lambda:self.offer_update(rel))
                 elif force: msg='JARVIS is up to date.' if inst or tag else 'JARVIS is not installed on this PC, so there is nothing to update.'
             except Exception as e:
                 log.warning('Update check failed: %s',e)

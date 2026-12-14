@@ -55,6 +55,16 @@ class TestAppUpdate(unittest.TestCase):
         self.assertTrue(U.is_newer(rel, 'jarvis-build-1', t - timedelta(hours=1)))
         self.assertFalse(U.is_newer(rel, None, t - timedelta(days=1), skipped='jarvis-build-2'))
         self.assertTrue(U.install_dirs({'LOCALAPPDATA': 'C:\\L'})[0].name == 'JARVIS')
+        # the installed version decides when it is known: build 27 installed by hand is not offered again, even
+        # though JARVIS last started build 26's installer (Dec 14, 2026)
+        r27 = dict(rel, tag='jarvis-build-27', name='JARVIS_0.3.6_x64-setup.exe')
+        self.assertEqual(U.release_version(r27), (0, 3, 6))
+        self.assertFalse(U.is_newer(r27, 'jarvis-build-26', t, installed_ver='0.3.6'))
+        self.assertTrue(U.is_newer(r27, 'jarvis-build-27', t + timedelta(days=1), installed_ver='0.3.5'))   # its install didn't land
+        self.assertTrue(U.is_newer(dict(r27, name='JARVIS_0.3.10_x64-setup.exe'), None, None, installed_ver='0.3.9'))
+        self.assertFalse(U.is_newer(r27, None, None, installed_ver='0.4.0'))
+        self.assertFalse(U.is_newer(r27, None, None, skipped='jarvis-build-27', installed_ver='0.3.5'))
+        self.assertIsNone(U.version_tuple('garbage'))
 
     def test_download(self):
         rel = U.latest(fetch=lambda url: releases()); seen = []
