@@ -4,7 +4,7 @@
 //! become stays. The page shows the memory and changes it through `state_op`. The pairing key and the Claude key stay
 //! in this app's private storage; Claude is called from here, so neither key is ever in the page.
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use jarvis_phone_core::{pairing::Pairing, places, sealbox, server::{Handler, Server, PORT}, store::Store};
+use jarvis_phone_core::{pairing::Pairing, places, sealbox, server::{Handler, Server, PORT}, store::{Store, ERROR_LOG}};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -62,6 +62,14 @@ fn state_op(s: State<Arc<Shared>>, op: String, args: Value) -> Result<Value, Str
 /// The memory the page kept before this version (its localStorage), taken once.
 #[tauri::command]
 fn state_import(s: State<Arc<Shared>>, state: Value) -> Result<bool, String> { s.store.import(state) }
+
+/// The last problems the phone's memory had (store.rs writes them), newest last, for Settings.
+#[tauri::command]
+fn phone_errors(s: State<Arc<Shared>>) -> Vec<Value> {
+    let text = s.read(ERROR_LOG).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(5)..].iter().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
 
 #[tauri::command]
 fn phone_info(s: State<Arc<Shared>>) -> Value {
@@ -131,7 +139,7 @@ pub fn run() {
             app.manage(shared);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![state_get, state_op, state_import, phone_info, pair, unpair, set_key, claude])
+        .invoke_handler(tauri::generate_handler![state_get, state_op, state_import, phone_errors, phone_info, pair, unpair, set_key, claude])
         .run(tauri::generate_context!())
         .expect("JARVIS on the phone");
 }

@@ -67,3 +67,15 @@ fn stays_become_named_places_without_coordinates_for_the_laptop() {
     let e2 = s.op("addStay", json!({ "start": 1_800_010_000_000u64, "end": 1_800_012_000_000u64, "lat": 32.0855, "lon": 34.7819 })).unwrap()["result"].clone();
     assert_eq!(e2["place"], "Home");
 }
+
+#[test]
+fn a_panic_is_caught_logged_and_the_memory_keeps_working() {
+    let d = tmp("panic");
+    let s = Store::open(&d);
+    s.op("addNote", json!({ "text": "before" })).unwrap();
+    let e = s.op("__panic_for_test", json!({})).unwrap_err();
+    assert!(e.contains("a test panic"), "{e}");
+    assert!(std::fs::read_to_string(d.join(jarvis_phone_core::store::ERROR_LOG)).unwrap().contains("a test panic"), "written down");
+    let st = s.op("addNote", json!({ "text": "after" })).unwrap()["state"].clone();
+    assert_eq!(st["events"].as_array().unwrap().len(), 2, "the store is still alive, nothing lost");
+}

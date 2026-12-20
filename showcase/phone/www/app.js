@@ -10,6 +10,7 @@ const bg = (cmd, args) => invoke(`plugin:jarvis-bg|${cmd}`, args);
 const $ = (id) => document.getElementById(id);
 let st = null, dir = '', tab = 'chat', convo = [], shown = [], info = { hasKey: false, paired: false }, error = '';
 let bgs = null;                                   // the background service's status
+let problems = [];                                // the memory's last errors (phone-errors.log), for Settings
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -47,7 +48,11 @@ function render() {
   $('composer').hidden = tab !== 'chat' && tab !== 'notes';
   $('input').placeholder = tab === 'notes' ? 'A note for JARVIS on the laptop…' : 'Ask JARVIS…';
   const v = $('view');
-  if (!st) { v.innerHTML = '<p class="empty">Starting…</p>' + (error ? `<p class="err">${esc(error)}</p>` : ''); return; }
+  if (!st) {
+    v.innerHTML = '<p class="empty">Starting…</p>' + (error ? `<p class="err">${esc(error)}</p><p><button class="plain" id="retry">Try again</button></p>` : '')
+      + problemsList();
+    return;
+  }
   if (tab === 'chat') {
     v.innerHTML = (shown.length ? shown.map((m) => `<div class="msg ${m.me ? 'me' : 'jarvis'}" dir="auto">${esc(m.text)}</div>`).join('')
       : `<p class="empty">${info.hasKey ? 'Ask me anything. I know what the laptop knew at the last sync.' : 'Add your Claude key in Settings to chat.'}</p>`)
@@ -77,18 +82,30 @@ function render() {
       <div style="display:flex;gap:8px"><input id="key" type="password" placeholder="sk-ant-…" autocomplete="off"><button class="plain" id="savekey">Save</button></div>
       ${error ? `<p class="err">${esc(error)}</p>` : ''}
       ${backgroundSection()}
-      <h2>This phone</h2><p class="note">ID ${esc(st.device)} · ${st.events.length} waiting for the laptop</p>`;
+      <h2>This phone</h2><p class="note">ID ${esc(st.device)} · ${st.events.length} waiting for the laptop</p>
+      ${problemsList()}`;
   }
   status();
 }
 
+function problemsList() {
+  if (!problems.length) return '';
+  return '<h2>Recent problems</h2>' + problems.slice().reverse().map((p) => `<div class="item"><span dir="auto">${esc(p.error)}</span><small>${p.at ? time(p.at) : ''}</small></div>`).join('')
+    + '<p class="note">Send a screenshot of this to Claude if something isn\'t working.</p>';
+}
+
 async function refresh() {
+  try { problems = await invoke('phone_errors'); } catch { problems = []; }
   try { info = await invoke('phone_info'); } catch (e) { error = String(e); }
   try { bgs = await bg('status'); } catch { bgs = null; }
   render();
 }
 
-async function reload() { try { st = (await invoke('state_get')).state; } catch (e) { error = String(e); } render(); }
+async function reload() {
+  try { const r = await invoke('state_get'); st = r.state; dir = r.dir; if (/memory didn't open/.test(error)) error = ''; }
+  catch (e) { error = `The phone's memory didn't open: ${e}`; }
+  render();
+}
 
 async function pairWith(text) {
   error = '';
@@ -120,7 +137,7 @@ async function startBackground(places) {
   try {
     const s = await bg('status');
     if (!s.notifications) await bg('request_permissions', { permissions: ['notifications'] }).catch(() => {});
-    bgs = await bg('start', { dir, places: places ?? s.places });
+    bgs = await bg('start', { dir: dir || undefined, places: places ?? s.places });   // no dir yet: keep the saved one
     localStorage.removeItem('jarvis-bg-off');
   } catch { bgs = null; }
 }
@@ -143,6 +160,7 @@ $('view').addEventListener('click', async (e) => {
   const done = e.target.closest('[data-done]')?.dataset.done;
   if (done) { await op('setDone', { id: done }).catch(() => {}); return render(); }
   const id = e.target.id;
+  if (id === 'retry') { error = ''; await reload(); await refresh(); return; }
   if (id === 'scan') {
     try {
       await invoke('plugin:barcode-scanner|request_permissions').catch(() => null);
