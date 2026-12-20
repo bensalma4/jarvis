@@ -19,12 +19,12 @@ try {
   const { port } = await next();
   let local = { commitments: [{ id: 'c0a1', text: 'Send the invoice', status: 'open', createdAt: 1, due: Date.now() + 3600e3, kind: 'reminder' }],
     facts: [{ id: 'f1', text: 'Trades MGC in the London session', createdAt: 1 }], basis: 1, trusted: true };
-  let sent = [], ack = 0, state, applied = null;
+  let sent = [], ack = 0, state, applied = null, usage = null;
   const deps = {
     pairing, get ack() { return ack; }, log: () => {}, findGateway: async () => '127.0.0.1', exchange: (o) => exchange({ ...o, port }),
     snapshot: () => local, readState: () => state, writeState: (s) => { state = s; }, apply: async (m) => { applied = m; return true; },
     sendEvents: async (ev) => { sent.push(...ev); return true; }, learned: async () => [{ kind: 'habit', text: 'Coffee at 9' }],
-    setAck: (n) => { ack = n; }, setPhone: () => {} };
+    setAck: (n) => { ack = n; }, setPhone: () => {}, setUsage: (u) => { usage = u; } };
   const r = await phonePass(deps);
   assert.equal(r.status, 'ok', JSON.stringify(r));
   const { state: st } = await next();
@@ -33,6 +33,7 @@ try {
   assert.deepEqual(st.learned, [{ kind: 'habit', text: 'Coffee at 9' }]);
   assert.deepEqual(sent.map((e) => e.text), ['Note from the phone'], "the phone's note reached the laptop");
   assert.ok(applied?.facts?.some((f) => f.text === 'Parks at the north lot'), "the phone's fact reached the laptop's merge");
+  assert.deepEqual(usage, {}, "the phone's Claude usage comes with the sync (none yet)");
   const notify = JSON.parse(fs.readFileSync(path.join(dir, 'notify.json'), 'utf8'));
   assert.deepEqual(notify.map((n) => n.body), ['Send the invoice'], "a laptop reminder becomes a phone notification, without the page");
   console.log('laptop ↔ phone store: passed');

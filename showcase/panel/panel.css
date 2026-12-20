@@ -405,3 +405,11 @@ html, body { height: 100%; background: transparent; }
 .conn-trust .field.select { flex: none; }
 .conn-trust select { flex: none; padding: 5px 26px 5px 8px; font-size: var(--t-small); line-height: 1.25; background-position: right 9px center; }
 .conn-trust select:disabled { color: var(--ink-3); cursor: default; }
+
+/* Costs page: one row per part and model, three amounts aligned on the right */
+.cost-row { align-items: baseline; }
+.cost-cells { display: grid; grid-template-columns: repeat(3, 5.6em); gap: 6px; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.cost-head small { text-align: right; }
+.cost-row.included .cost-cells { opacity: .55; }
+.cost-totals { margin: 6px 0 10px; }
+.cost-note { margin: 8px 0 0; color: var(--ink-3); font-size: var(--t-small); line-height: 1.5; white-space: normal; }

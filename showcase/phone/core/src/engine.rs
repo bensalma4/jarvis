@@ -56,6 +56,7 @@ const OPS = {
   setDone: (st, a) => St.setDone(st, a.id, a.now),
   setLaptop: (st, a) => { st.laptop = a.laptop ?? null; return st.laptop; },
   addStay: (st, a) => addStay(st, a),
+  addUsage: (st, a) => St.addUsage(st, a.model, a.usage, a.now),
   renamePlace: (st, a) => renamePlace(st, a.id, a.name),
   sync: (st, a) => answerSync(st, a.body, a.now),
   // the notifications that should exist now; remembers them as scheduled

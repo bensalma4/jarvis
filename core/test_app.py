@@ -408,6 +408,9 @@ with tempfile.TemporaryDirectory() as d:
     import context as _cx                                   # (an earlier check put a fake timeline on app.ctx)
     assert [e['text'] for e in _cx.Context(app, app.memory.db_path).timeline('today').get('away', [])] == ['Call the broker']
     assert isinstance(app.app_command('memory_items', {})['items'], list)
+    u = app.app_command('ai_usage', {'days': 30})['rows']                   # the Costs page: tokens by day and model
+    assert isinstance(u, list) and all({'day', 'model', 'in', 'out', 'calls'} <= set(r) for r in u), u
+    assert app.app_command('ai_usage', {'days': 'x'})['rows'] == u
     # the installer must not be a child of jarvis-core: the installer stops jarvis-core first, and a child would go
     # with it (every update from Dec 3 to Dec 10 closed itself that way). It starts through cmd's start, which exits.
     with patch.object(jarvis.sys, 'platform', 'win32'), patch.object(jarvis.subprocess, 'Popen') as po, \

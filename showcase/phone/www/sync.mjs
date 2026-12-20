@@ -17,5 +17,5 @@ export function answerSync(st, body, now = Date.now()) {
   const ack = Number.isInteger(body?.ack) ? body.ack : 0;
   st.events = st.events.filter((e) => Number(String(e.id).split(':')[1]) > ack);
   st.lastSync = now;
-  return { phone: { device: st.device, name: st.name }, mem: r.out, events: st.events.slice(0, 500) };
+  return { phone: { device: st.device, name: st.name }, mem: r.out, events: st.events.slice(0, 500), usage: st.usage };
 }

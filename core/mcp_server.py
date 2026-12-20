@@ -189,7 +189,7 @@ class Notes:
 
 
 class McpServer:
-    COMMANDS = ('open', 'quit', 'update', 'answer', 'phone_events', 'memory_items')
+    COMMANDS = ('open', 'quit', 'update', 'answer', 'phone_events', 'memory_items', 'ai_usage')
 
     def __init__(self, bridge, token, port=DEFAULT_PORT, version='0', command=None, busy=None):
         """command(name, data) -> bool: things the JARVIS app asks of the core (open a window, quit).

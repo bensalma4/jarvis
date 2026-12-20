@@ -36,6 +36,7 @@ export async function phonePass(d) {
   if (r.changed && !(await d.apply(r, snap.basis))) return { status: 'busy' };
   await d.writeState(r.state);
   if (ans.phone?.device) d.setPhone(String(ans.phone.device), String(ans.phone.name ?? ''));
+  if (ans.usage && typeof ans.usage === 'object' && !Array.isArray(ans.usage)) await d.setUsage?.(ans.usage);   // the Costs page
   const events = Array.isArray(ans.events) ? ans.events : [];
   if (events.length && (await d.sendEvents(events))) {
     const top = Math.max(d.ack ?? 0, ...events.map((e) => Number(String(e.id).split(':')[1]) || 0));

@@ -71,6 +71,7 @@ import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, t
 import { lookLine, lookSeen } from './looknote.mjs';
 import { leanTools } from './lean.mjs';
 import { createUsageLog } from './usage.mjs';
+import { buildCosts } from './costs.mjs';
 import { z } from 'zod';
 
 console.log = console.info = (...a) => console.error(...a);
@@ -268,6 +269,8 @@ const speech = createSpeaker({
   beatStore: { read: (name) => readJson(path.join(BEAT_DIR, `${name}.json`)), write: (name, data) => writeJson(path.join(BEAT_DIR, `${name}.json`), data) },
   emit: (m) => ui(m),
   log: (kind, data) => logLine(kind, data),
+  onSpoken: (r) => { fs.appendFile(VOICE_USAGE, JSON.stringify({ t: Date.now(), ...r }) + '\n', { mode: 0o600 }).catch(() => {}); },
+  onCredit: ({ provider, credit }) => { if (provider === 'fish') { config.fishCredit = { credit, at: Date.now() }; saveConfig(); } },
   // Once in a while, not on every reply: the text is there either way.
   onProblem: (what) => {
     // VoiceStudio: said once a minute at most (it's local, so the reason is something they can fix now).
@@ -1398,6 +1401,23 @@ process.on('uncaughtException', (e, origin) => {
 // One line per request in ~/Roamies/Data/usage.jsonl: token counts and timings only, never what was said. The log
 // is read at start, so today's cards and the last two weeks survive a restart.
 const USAGE_FILE = path.join(DATA_DIR, 'usage.jsonl');
+// The Costs page (costs.mjs): the phone's Claude use (sent with each sync) and what the voice was given to say.
+const PHONE_USAGE = path.join(DATA_DIR, 'phone-usage.json');
+const VOICE_USAGE = path.join(DATA_DIR, 'voice-usage.jsonl');
+let costs = null, costsAt = 0;
+const readLines = async (file, since) => (await fs.readFile(file, 'utf8').catch(() => '')).split('\n')
+  .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && (r.t ?? 0) >= since);
+async function refreshCosts() {
+  const since = Date.now() - 40 * 864e5;
+  const [app, voice, phone, core, subscription] = await Promise.all([
+    readLines(USAGE_FILE, since), readLines(VOICE_USAGE, since), Promise.resolve().then(() => readJson(PHONE_USAGE)).catch(() => null),
+    jarvisLink?.linked() ? jarvisLink.request('ai_usage', { days: 40 }).then((r) => r?.rows ?? []).catch(() => []) : [],
+    config.provider === 'anthropic' ? auth.hasClaudeCodeLogin().catch(() => false) : false,
+  ]);
+  costs = buildCosts({ app, voice, phone: phone ?? {}, core, subscription, fishCredit: config.fishCredit ?? null });
+  costs.coreLinked = !!jarvisLink?.linked(); costsAt = Date.now();
+  return costs;
+}
 const usage = createUsageLog(USAGE_FILE);
 function logUsage(rec) {
   usage.record(rec);
@@ -1567,7 +1587,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const turn = nextTurn();
     requestNo = turn;
     logLine('request', { turn, model: config.model, chars: text.length, image: !!image, session: session?.id });
-    const use = { t: Date.now(), model: config.model, calls: 0, tools: 0, in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
+    const use = { t: Date.now(), provider: config.provider, model: config.model, calls: 0, tools: 0, in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
     learn = { ok: 0, bad: 0, saved: false }; // for the skill pass: tools that worked, ones that failed
     const soon = frontSoon; frontSoon = null;
     frontNow = await frontWithin(soon && Date.now() - soon.at < 8000 ? soon.p : whereNow());
@@ -2236,6 +2256,7 @@ async function phoneRun() {
       sendEvents: async (events) => !!(await jarvisLink?.request('phone_events', { events })),
       learned: async () => (await jarvisLink?.request('memory_items'))?.items ?? [],
       setAck: (n) => { config.phone.ack = n; }, setPhone: (id, name) => { config.phone.phone = id; config.phone.name = name; },
+      setUsage: (u) => writeJson(PHONE_USAGE, u),
     });
     phoneAllowOnce = false;
     phoneBad = r.status === 'error' ? phoneBad + 1 : 0;           // a reply that won't open, three times: pair again
@@ -2396,7 +2417,7 @@ function panelState() {
   const doing = activity.doing();
   const today = usage.today();
   return {
-    version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, jarvis: jarvisLink?.status() ?? null, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
+    version: VERSION, whatsNewFrom: config.whatsNewFrom ?? null, jarvis: jarvisLink?.status() ?? null, costs, costsAt, os: MAC ? 'mac' : process.platform === 'win32' ? 'win' : LINUX ? 'linux' : 'other', snap: SNAP_OK,
     // Wayland: shortcuts are commands bound in the desktop's settings (bind), and there's no Cursor size.
     wayland: WAYLAND, bind: HOTKEYS_OK ? null : BIND,
     status: busy ? { state: 'busy', text: doing ?? 'Thinking' } : loggingIn ? { state: 'busy', text: loginStatus || `Signing in to ${PROVIDER_LABELS[loggingIn]}` } : current ? { state: 'ready', text: 'Ready' } : { state: 'off', text: 'Not signed in' },
@@ -2620,6 +2641,7 @@ async function onMenu(id, via) {
     say('Fresh start. What are we doing?', 'happy');
   } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
+  else if (id === 'costs:refresh') { await refreshCosts().catch(() => null); panel(); }
   else if (id.startsWith('jarvis:')) await jarvisLink.menu(id.slice('jarvis:'.length));
   else if (id === 'quit') { await jarvisLink?.quit(); send({ type: 'quit' }); }   // one app: the core goes too
   // The panel asks first in its own words, so this one doesn't ask again.
@@ -3072,7 +3094,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal(), refreshCosts().catch(() => null)]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {

@@ -61,6 +61,7 @@ export async function chat(st, messages, { claude, now = Date.now() }) {
   let text = '';
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const r = await claude({ model: MODEL, max_tokens: 1024, system, tools: TOOLS, messages: [...msgs] });
+    if (r?.usage) ops.push({ op: 'addUsage', args: { model: r.model || MODEL, usage: r.usage, now } });   // for the Costs page
     const content = Array.isArray(r?.content) ? r.content : [];
     text = content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim() || text;
     const uses = content.filter((b) => b.type === 'tool_use');

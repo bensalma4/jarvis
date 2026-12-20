@@ -1171,7 +1171,32 @@
         link('Open', () => act(`jarvis:${id}`), { k: `jarvis-${id}` }))))];
   }
 
-  const PANES = { jarvis: jarvisPage, home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
+  // What JARVIS costs (sidecar costs.mjs): estimates by part and model for today, 7 days and this month.
+  const usd = (x) => (x == null ? '\u2014' : x > 0 && x < 0.01 ? '<$0.01' : `$${x.toFixed(2)}`);
+  function costsPage() {
+    const c = state.costs;
+    if (!c) return [group('What JARVIS costs', 'Working it out\u2026', null)];
+    const PERIODS = [['today', 'Today'], ['week', '7 days'], ['month', 'Month']];
+    const totals = el('div', { className: 'usage-cards cost-totals' }, ...PERIODS.map(([k, name]) => el('div', { className: 'usage-card' },
+      el('span', { className: 'k', textContent: name }), el('span', { className: 'v', textContent: usd(c.totals[k]) }))));
+    const top = c.top ? `Most of it: ${c.top.label} (${Math.round(c.top.share * 100)}% of this month).` : 'Nothing paid for yet this month.';
+    const head = el('div', { className: 'setting cost-row cost-head' }, el('span', {}, ''), el('span', { className: 'cost-cells' }, ...PERIODS.map(([, name]) => el('small', { textContent: name }))));
+    const rows = c.lines.map((l) => el('div', { className: `setting cost-row${l.included ? ' included' : ''}` },
+      el('span', {}, l.label, (l.included || l.unpriced) ? el('small', { textContent: l.included ? 'In your Claude plan: no extra charge' : 'Its price isn\u2019t known here, so it isn\u2019t counted.' }) : null),
+      el('span', { className: 'cost-cells' }, ...PERIODS.map(([k]) => el('span', { textContent: usd(l[k]) })))));
+    const credit = c.fishCredit ? `Fish voice credit left: $${Number(c.fishCredit.credit).toFixed(2)}${c.fishCredit.credit <= 0.01 ? ' (the free voice is in use)' : ''}.` : null;
+    const notes = [
+      c.lines.some((l) => l.included) ? 'Gray amounts: what the same use would cost on an API key. They aren\u2019t in the totals.' : null,
+      credit,
+      c.coreLinked ? null : 'JARVIS core isn\u2019t connected, so its learning isn\u2019t counted right now.',
+      `Estimates from what each part used and the published prices (checked ${c.pricesAsOf}). The bill itself is in the Claude Console (platform.claude.com) and on fish.audio.`,
+    ].filter(Boolean);
+    return [group('What JARVIS costs', top, null, totals, ...(c.lines.length ? [head, ...rows] : [el('p', { className: 'empty', textContent: 'Nothing used yet.' })]),
+      ...notes.map((t) => el('p', { className: 'cost-note', textContent: t })),
+      el('div', { className: 'links' }, link('Refresh', () => act('costs:refresh'), { k: 'costs-refresh' })))];
+  }
+
+  const PANES = { jarvis: jarvisPage, costs: costsPage, home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, about: aboutPage, whatsnew: whatsNewPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
@@ -1386,6 +1411,16 @@
       usage: { requests: 14, tokens: 31240, input: 18400, cacheRead: 96500, cacheWrite: 2140, out: 10700 },
       usageHistory: [8, 0, 12, 41, 27, 5, 0, 19, 64, 38, 22, 0, 47, 31].map((k, i) => ({ day: new Date(at - (13 - i) * 864e5).toLocaleDateString('en-CA'), tokens: k * 1000, requests: Math.round(k / 2) })),
       usageTotals: { week: { tokens: 1_420_000, requests: 141 }, month: { tokens: 2_310_000, requests: 230 } },
+      costs: { totals: { today: 0.41, week: 6.12, month: 17.05 }, top: { label: 'JARVIS on the laptop · Opus', share: 0.95 }, coreLinked: true, pricesAsOf: '2026-12-20',
+        fishCredit: { credit: 0, at: at - 3600e3 }, subscription: q.has('plan'),
+        lines: [
+          { id: 'app:claude-opus-5-5', label: 'JARVIS on the laptop · Opus', today: 0.38, week: 5.81, month: 16.22, included: q.has('plan') },
+          { id: 'voice:drama-3', label: 'Voice · Fish drama-3', today: 0, week: 0.21, month: 0.58 },
+          { id: 'app:claude-haiku-5-5', label: 'JARVIS on the laptop · Haiku', today: 0.02, week: 0.08, month: 0.11, included: q.has('plan') },
+          { id: 'core:claude-sonnet-5-5', label: 'Learning and suggestions · Sonnet', today: 0, week: 0.02, month: 0.05 },
+          { id: 'phone:claude-haiku-5-5', label: 'Chat on the phone · Haiku', today: 0.004, week: 0.01, month: 0.02 },
+          { id: 'voice:s2.1-pro-free', label: 'Voice · Fish s2.1-pro-free (free)', today: 0, week: 0, month: 0 },
+        ] },
       trustAll: false,
       facts: [{ id: 'f1', text: 'Prefers short answers in the morning' }, { id: 'f2', text: 'Working on the Roamies 1.0 launch, due end of month' }, { id: 'f3', text: 'Has a cat called Miso' }],
       commitments: [{ id: 'c1', text: 'Send the launch email', when: 'Fri 7 Nov, 10:00', overdue: false }, { id: 'c2', text: 'Book the dentist', when: 'Mon 3 Nov, 09:00', overdue: true }],

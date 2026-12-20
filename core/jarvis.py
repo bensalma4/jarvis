@@ -1292,6 +1292,10 @@ class App:
             return {'added':n}
         if name=='memory_items':                                  # for the phone: what JARVIS has learned (read-only there)
             return {'items':[{'kind':r['kind'],'text':r['text']} for r in self.memory.items(include_stale=False)]}
+        if name=='ai_usage':                                      # for the app's Costs page: tokens by local day and model
+            try: days=max(1,min(int((data or {}).get('days') or 40),400))
+            except (TypeError,ValueError,AttributeError): days=40
+            return {'rows':assistant.usage_by_day(self.memory.db_path,days)}
         return False
 
     def watch_link(self):

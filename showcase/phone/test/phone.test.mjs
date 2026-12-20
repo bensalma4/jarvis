@@ -157,3 +157,19 @@ console.log('thinking ok');
   assert.equal(st5.places[0].name, 'Home', 'places are kept'); assert.equal(st5.stays.length, 3);
 }
 console.log('places ok');
+
+// ---- Claude usage, for the laptop's Costs page ----
+{
+  const st6 = St.load({ getItem: () => null, setItem: () => {} });
+  const T = new Date(2026, 11, 20, 18).getTime();
+  St.addUsage(st6, 'claude-haiku-5-5', { input_tokens: 1200, output_tokens: 80, cache_read_input_tokens: 0, cache_creation_input_tokens: 3000 }, T);
+  St.addUsage(st6, 'claude-haiku-5-5', { input_tokens: 300, output_tokens: 20 }, T + 60e3);
+  assert.deepEqual(st6.usage['2026-12-20']['claude-haiku-5-5'], { in: 1500, out: 100, cacheRead: 0, cacheWrite: 3000, calls: 2 });
+  for (let i = 1; i <= 70; i++) St.addUsage(st6, 'claude-haiku-5-5', { input_tokens: 1 }, T + i * 864e5);
+  assert.equal(Object.keys(st6.usage).length, 62, 'two months kept');
+  let calls = 0;
+  const withUsage = async () => { calls++; return { model: 'claude-haiku-5-5', usage: { input_tokens: 900, output_tokens: 40 }, content: [{ type: 'text', text: 'Hi' }], stop_reason: 'end_turn' }; };
+  const r = await Ch.chat(St.load({ getItem: () => null, setItem: () => {} }), [{ role: 'user', content: 'hi' }], { claude: withUsage, now: T });
+  assert.deepEqual(r.ops.find((o) => o.op === 'addUsage').args, { model: 'claude-haiku-5-5', usage: { input_tokens: 900, output_tokens: 40 }, now: T });
+}
+console.log('usage ok');

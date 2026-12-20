@@ -21,6 +21,7 @@ export function load(storage) {
     lastSync: s.lastSync ?? null,
     scheduled: s.scheduled && typeof s.scheduled === 'object' ? s.scheduled : {},   // reminder notifications (remind.mjs)
     places: Array.isArray(s.places) ? s.places : [],     // where Ben stays (places.mjs); coordinates stay on the phone
+    usage: s.usage && typeof s.usage === 'object' ? s.usage : {},   // Claude tokens by local day and model, for the laptop's Costs page
     stays: Array.isArray(s.stays) ? s.stays : [],
   };
   if (st.device !== s.device) save(storage, st);           // the phone's id is fixed from its first run
@@ -37,6 +38,19 @@ function event(st, kind, text, now, extra = {}) {
   return e;
 }
 export const addNote = (st, text, now = Date.now()) => event(st, 'note', text, now);
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const localDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+/** One Claude call's tokens (the API's usage object), added to the day's count; the last 62 days are kept. */
+export function addUsage(st, model, u = {}, now = Date.now()) {
+  if (!model) return null;
+  const day = localDay(now);
+  const m = ((st.usage[day] ??= {})[model] ??= { in: 0, out: 0, cacheRead: 0, cacheWrite: 0, calls: 0 });
+  m.in += Number(u.input_tokens) || 0; m.out += Number(u.output_tokens) || 0;
+  m.cacheRead += Number(u.cache_read_input_tokens) || 0; m.cacheWrite += Number(u.cache_creation_input_tokens) || 0; m.calls += 1;
+  for (const d of Object.keys(st.usage).sort().slice(0, -62)) delete st.usage[d];
+  return m;
+}
 // A stay for the laptop: the place's name and the times, never coordinates.
 export function addStayEvent(st, start, end, place) {
   st.seq += 1;

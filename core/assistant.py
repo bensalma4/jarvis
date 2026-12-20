@@ -378,3 +378,20 @@ class Assistant:
             self._save(conv, 'assistant', [{'type': 'text', 'text': answer}], meta)
             return {'text': answer, 'meta': meta}
         raise AssistantError('Too many tool steps; try a simpler question.')
+
+
+def usage_by_day(path, days=40):
+    """Tokens the core's Claude calls used, by local day and model, for the last `days` days (the app prices them on
+    its Costs page; the costs stored here use the editable rates, which can be out of date)."""
+    since=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
+    out={}
+    try:
+        with sqlite3.connect(path) as db:
+            rows=db.execute("SELECT ts,model,input_tokens,output_tokens FROM ai_calls WHERE ts>=? AND status IN ('ok','uncertain')",(since,)).fetchall()
+    except sqlite3.Error: return []
+    for ts,model,i,o in rows:
+        try: day=datetime.fromisoformat(ts).astimezone().date().isoformat()
+        except (TypeError,ValueError): continue
+        r=out.setdefault((day,model),{'day':day,'model':model,'in':0,'out':0,'calls':0})
+        r['in']+=i or 0; r['out']+=o or 0; r['calls']+=1
+    return sorted(out.values(),key=lambda r:(r['day'],r['model']))

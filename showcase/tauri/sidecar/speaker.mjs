@@ -84,7 +84,7 @@ export function voiceProblemText(what, name) {
 }
 
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
-export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
+export function createSpeaker({ emit, onProblem = () => {}, onSpoken = () => {}, onCredit = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
   const all = { ...PROVIDERS, fish: { ...PROVIDERS.fish, Voice: FishVoiceImpl, account }, ...providers };
   let P = all.fish; // the service in use
@@ -154,6 +154,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       // No credit: the free tier. Credit again: back to the best model, else keep the paid one that worked.
       if (a.ok) model = a.credit != null && a.credit <= 0.01 && p.freeModel ? p.freeModel : model === p.freeModel ? pref : model;
       log(`${p.id}_account`, { ok: a.ok, reason: a.reason, model });
+      if (a.ok && a.credit != null) { try { onCredit({ provider: p.id, credit: a.credit }); } catch {} }
       if (a.ok) warm();
       return a;
     }).finally(() => { if (checking === mine) checking = null; });
@@ -330,6 +331,8 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       done = true;
       const chars = whole && heard ? said.join(' ').replace(/\[[^\]]*\]\s*/g, '').length : 0;
       emit({ kind: 'speech', id, end: true, ...(chars ? { chars } : {}) });
+      // What the service was sent, for the Costs page (Fish bills per UTF-8 byte of text, cues included).
+      if (heard && said.length) { try { onSpoken({ provider: P.id, model, bytes: Buffer.byteLength(said.join(' ')) }); } catch {} }
       if (current === me) current = null;
     };
     const connect = (m) => {
